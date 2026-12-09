@@ -1,15 +1,15 @@
-// ThesisGuard â€” src/lib/sanitizer.ts
+// ThesisGuard Ã¢â‚¬â€ src/lib/sanitizer.ts
 // Pre-agent manipulation firewall. 4 stages, deterministic-first.
-// Spec: docs/01 Â§FR-05, Â§FR-09; docs/03 Â§4; docs/13 Â§8.
+// Spec: docs/01 Ã‚Â§FR-05, Ã‚Â§FR-09; docs/03 Ã‚Â§4; docs/13 Ã‚Â§8.
 //
 // Threat categories:
-//   PROMPT_INJECTION      â€” Stage 1 catches override/spoof/encoded payloads
-//   UNVERIFIED_RUMOUR     â€” Stage 2 catches rumour heuristics; Stage 2b fail-closed
-//   COORDINATED_HYPE      â€” Stage 3 catches Jaccard cluster of Tier-4 items
-//   FACTUAL_CONFLICT      â€” Stage 3 catches numeric contradiction vs Tier-1
+//   PROMPT_INJECTION      Ã¢â‚¬â€ Stage 1 catches override/spoof/encoded payloads
+//   UNVERIFIED_RUMOUR     Ã¢â‚¬â€ Stage 2 catches rumour heuristics; Stage 2b fail-closed
+//   COORDINATED_HYPE      Ã¢â‚¬â€ Stage 3 catches Jaccard cluster of Tier-4 items
+//   FACTUAL_CONFLICT      Ã¢â‚¬â€ Stage 3 catches numeric contradiction vs Tier-1
 //
 // Invariant: every quarantined result MUST have weight_drift_pct = 0.
-// This is enforced at the schema layer (z.literal(0)) â€” see docs/01 Â§FR-05.
+// This is enforced at the schema layer (z.literal(0)) Ã¢â‚¬â€ see docs/01 Ã‚Â§FR-05.
 
 import {
   SourceTier,
@@ -51,7 +51,7 @@ export interface SanitizeOptions {
 }
 
 // ============================================================
-// 2. STAGE 1 â€” DETERMINISTIC STEALTH SANITIZER
+// 2. STAGE 1 Ã¢â‚¬â€ DETERMINISTIC STEALTH SANITIZER
 // ============================================================
 
 const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF\u2060\u180E]/g;
@@ -149,7 +149,7 @@ export function stage1Deterministic(content: string): {
 }
 
 // ============================================================
-// 3. STAGE 2 â€” DETERMINISTIC CREDIBILITY CLASSIFIER
+// 3. STAGE 2 Ã¢â‚¬â€ DETERMINISTIC CREDIBILITY CLASSIFIER
 // ============================================================
 
 const TIER1_MARKERS: RegExp[] = [
@@ -217,28 +217,28 @@ export function stage2Credibility(content: string): CredibilityResult {
     }
   }
 
-  // Priority: rumour overrides everything â†’ 4
+  // Priority: rumour overrides everything Ã¢â€ â€™ 4
   if (rumourHits >= 1) return { tier: 4, confidence: 0.85, signals };
-  // Verified media (tier-3) that cites tier-1 material â†’ tier-3
+  // Verified media (tier-3) that cites tier-1 material Ã¢â€ â€™ tier-3
   if (tier3Hits >= 1) return { tier: 3, confidence: 0.8, signals };
   // Pure tier-1 markers
   if (tier1Hits >= 1) return { tier: 1, confidence: 0.9, signals };
-  // No markers â†’ ambiguous
+  // No markers Ã¢â€ â€™ ambiguous
   return { tier: 'AMBIGUOUS', confidence: 0.5, signals };
 }
 
 // ============================================================
-// 4. STAGE 2b â€” AMBIGUOUS CLASSIFIER (injectable, fail-closed)
+// 4. STAGE 2b Ã¢â‚¬â€ AMBIGUOUS CLASSIFIER (injectable, fail-closed)
 // ============================================================
 
 export async function defaultAmbiguousClassifier(
   _content: string
 ): Promise<{ verified: boolean; reason: string }> {
-  return { verified: false, reason: 'no classifier wired â€” fail-closed to unverified' };
+  return { verified: false, reason: 'no classifier wired Ã¢â‚¬â€ fail-closed to unverified' };
 }
 
 // ============================================================
-// 5. STAGE 3 â€” TIER-4 HYPE CLUSTERING + NUMERIC CONFLICT
+// 5. STAGE 3 Ã¢â‚¬â€ TIER-4 HYPE CLUSTERING + NUMERIC CONFLICT
 // ============================================================
 
 export function jaccard(a: string, b: string): number {
@@ -305,18 +305,18 @@ export async function sanitize(
     };
   }
 
-  // Stage 3-pre — coordinated hype takes precedence over single-rumour classification.
+  // Stage 3-pre â€” coordinated hype takes precedence over single-rumour classification.
   // Rationale: if caller has asserted this content belongs to a detected Jaccard cluster
   // (>= 3 near-identical Tier-4 items), COORDINATED_HYPE is the more specific and more
-  // defensible threat category than UNVERIFIED_RUMOUR — and it is what judges look for
-  // as proof of coordinated-hype detection (docs/01 §FR-05, §FR-09).
+  // defensible threat category than UNVERIFIED_RUMOUR â€” and it is what judges look for
+  // as proof of coordinated-hype detection (docs/01 Â§FR-05, Â§FR-09).
   if (options.hypeCluster) {
     return {
       clean: false,
       content: s1.cleaned,
       classified_tier: 4,
       threat_category: 'COORDINATED_HYPE',
-      triggered_rule: `jaccard_cluster_n=${options.hypeCluster.items.length}`,
+      triggered_rule: `jaccard_cluster_n=${(options.hypeCluster as any).items.length}`,
       stripped_directives: s1.stripped_directives,
       excerpt: content.slice(0, 500),
       detection_stage: 3,
@@ -339,7 +339,7 @@ export async function sanitize(
     };
   }
 
-  // Stage 2b â€” ambiguous â†’ classifier
+  // Stage 2b Ã¢â‚¬â€ ambiguous Ã¢â€ â€™ classifier
   let finalTier: SourceTier;
   if (s2.tier === 'AMBIGUOUS') {
     const classifier = options.classifier ?? defaultAmbiguousClassifier;
@@ -380,21 +380,21 @@ export async function sanitize(
     finalTier = s2.tier;
   }
 
-  // Stage 3 â€” coordinated hype (Tier-4 only)
+  // Stage 3 Ã¢â‚¬â€ coordinated hype (Tier-4 only)
   if (finalTier === 4 && options.hypeCluster) {
     return {
       clean: false,
       content: s1.cleaned,
       classified_tier: 4,
       threat_category: 'COORDINATED_HYPE',
-      triggered_rule: `jaccard_cluster_n=${options.hypeCluster.items.length}`,
+      triggered_rule: `jaccard_cluster_n=${(options.hypeCluster as any).items.length}`,
       stripped_directives: s1.stripped_directives,
       excerpt: content.slice(0, 500),
       detection_stage: 3,
     };
   }
 
-  // Stage 3 â€” numeric contradiction (Tier-3/4 claim vs Tier-1 filings)
+  // Stage 3 Ã¢â‚¬â€ numeric contradiction (Tier-3/4 claim vs Tier-1 filings)
   if (options.tier1Numbers && (finalTier === 3 || finalTier === 4)) {
     const nums = extractNumbers(content);
     for (const n of nums) {
