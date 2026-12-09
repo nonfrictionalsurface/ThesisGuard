@@ -1,8 +1,10 @@
+
+
 # 03 — System Architecture Specification
 
 * **Project:** ThesisGuard — Autonomous Multi-Agent Equity Research & Risk Desk
 * **Repository:** [https://github.com/nonfrictionalsurface/ThesisGuard](https://github.com/nonfrictionalsurface/ThesisGuard)
-* **Document Version:** 2.3 (Final Locked — Diagram-Driven Live Indian Market Edition)
+* **Document Version:** 2.4 (Final Locked — Diagram-Driven Live Indian Market Edition)
 * **Status:** Approved Engineering Blueprint
 
 ---
@@ -17,8 +19,6 @@ ThesisGuard is engineered around five non-negotiable invariants that protect for
 * **Offline-to-Live Code Parity:** Both the offline snapshot CLI (`scripts/build-snapshot.ts`) and live API routes (`/api/shock`, `/api/ticker`, `/api/refresh`) import the exact same pure domain modules from `src/lib/` and validate against one canonical Zod schema file (`src/lib/schemas.ts`).
 * **Zero-Cost Serverless Execution:** The entire stack operates at **$0.00** runtime cost using free NVIDIA NIM inference, free open-source NSE/Yahoo/RSS data connectors, immutable file-backed JSON storage, and free Vercel/Render hosting.
 
-
-
 ---
 
 ## 2. End-to-End Dual-Path System Topology
@@ -32,7 +32,7 @@ flowchart TB
         NSE["stock-nse-india<br/>Opportunistic Corporate Disclosures"]
         RSS["Immutable RSS Allowlist<br/>RBI Press Releases + ET / Mint / Moneycontrol"]
         ADV["Curated Baseline Adversarial Feed<br/>(Pre-Seeds Quarantine Ledger on Load)"]
-        NIM["NVIDIA NIM Free Tier (40 RPM)<br/>Nemotron 3.5 Lightning / DeepSeek V4.1 Flash / Nemotron 3 Ultra"]
+        NIM["NVIDIA NIM Free Tier (40 RPM)<br/>Nemotron 3.5 Bolt E4B"]
     end
 
     subgraph PATHA["Path A: Offline Snapshot Builder (scripts/build-snapshot.ts)"]
@@ -85,12 +85,11 @@ flowchart TB
     UI --> API_TICK <--> YF
     API_TICK <--> RSS
     API_TICK <--> NIM
-
 ```
 
 ### Diagram Walkthrough
 
-* **Pre-Build Smoke Gate:** Before batch generation runs, `scripts/smoke-test.ts` confirms every core watchlist ticker (10–12 liquid Nifty 50 symbols including `MARUTI.NS` rather than demerged `TATAMOTORS.NS`) returns unbroken 1-year `adjclose` data from `yahoo-finance2` and confirms all three NVIDIA NIM model IDs respond cleanly with the configured API key.
+* **Pre-Build Smoke Gate:** Before batch generation runs, `scripts/smoke-test.ts` confirms every core watchlist ticker (10–12 liquid Nifty 50 symbols including `MARUTI.NS` rather than demerged `TATAMOTORS.NS`) returns unbroken 1-year `adjclose` data from `yahoo-finance2` and confirms all NVIDIA NIM model IDs respond cleanly with the configured API key.
 * **Zero-API Initial Render & Pre-Seeded Ledger:** When a judge opens the dashboard, Next.js Server Components read `forecasts.json`, `portfolio.json`, and the non-empty pre-seeded `quarantine-ledger.json` directly from `data/processed/` with **0 live LLM calls**—ensuring instant initial rendering and immediate proof of firewall behavior.
 * **Lazy Chunk Isolation & Path-Traversal Guard:** Full real verbatim Tier-1 filing excerpts stay split per ticker under `data/processed/chunks/<TICKER>.json` and load only when a user opens a citation via `GET /api/chunks/[ticker]`, which strictly validates `[ticker]` against a static `WATCHLIST_TICKERS` `Set` before resolving any file path.
 * **Read-Only Production Guarantee:** Only Path A (local CLI) writes JSON files. Every Path B route executes strictly in memory (`0` disk writes), returning updated shock overlays or refreshed quotes to browser React state so Vercel's read-only filesystem never throws errors and concurrent judges never collide.
@@ -125,7 +124,6 @@ flowchart LR
 
     ADJ --> FRESH["NSE Market Hours Resolver<br/>(IST 09:15-15:30 = LIVE_DELAYED<br/>After Hours = NSE_CLOSED_LAST_CLOSE)"]
     SNAP_FB --> FRESH_C["Tag: CACHED_SNAPSHOT + as_of_ist"]
-
 ```
 
 ### Diagram Walkthrough
@@ -134,8 +132,6 @@ flowchart LR
 * **`403` WAF & Feed Fault Isolation:** `stock-nse-india` is called opportunistically; if Vercel's IP receives a `403`, the pipeline smoothly serves the verified verbatim pre-indexed quarterly filing excerpts without failing. Similarly, `Promise.allSettled()` with `3s` `AbortController` timeouts ensures one slow RSS feed never stalls the response.
 * **Zero SSRF Surface:** RSS URLs are locked to a hardcoded immutable allowlist constant in `src/lib/market-data.ts`; user requests can never supply arbitrary URLs for the server to fetch.
 * **Split-Adjusted Math & Sentiment Hygiene:** Every return, beta, and drawdown is calculated strictly from `adjclose` (preventing Indian bonus issues/splits from looking like price crashes). Tier-3 syndicated wire news is deduplicated (preventing false manipulation flags), while Tier-4 social chatter is isolated strictly as a **Noise Indicator** so hype never inflates conviction.
-
-
 
 ---
 
@@ -174,17 +170,14 @@ flowchart TD
     Q_CONF --> LEDGER
 
     WRAP --> AGENTS["Downstream Multi-Agent Debate Context"]
-
 ```
 
 ### Diagram Walkthrough
 
 * **Deterministic-First Interception (`< 50ms`, 0 LLM Calls):** Stage 1 catches overt directives (`ignore previous instructions`), authority spoofing (`INTERNAL COMPLIANCE OVERRIDE`), zero-width Unicode, hidden HTML/Markdown comments, and Base64/hex payloads deterministically. Stage 2 flags obvious uncorroborated fraud rumours and anonymous social allegations with zero LLM calls, guaranteeing sub-second quarantine latency.
-* **No Dropdown Bypass & Fail-Closed Ambiguity Check:** Judges may paste a fake fraud claim without tagging it as "Tier 4." Stage 2 ignores UI dropdown tags and classifies credibility purely from content attribution and Tier-1 filing checks. Only genuinely ambiguous payloads invoke Stage 2b (`Nemotron 3.5 Lightning`, capped at `2.5s` with **no retry**—failing closed to `UNVERIFIED_RUMOUR` on timeout so Branch A strictly honors its `<= 3s` SLA).
+* **No Dropdown Bypass & Fail-Closed Ambiguity Check:** Judges may paste a fake fraud claim without tagging it as "Tier 4." Stage 2 ignores UI dropdown tags and classifies credibility purely from content attribution and Tier-1 filing checks. Only genuinely ambiguous payloads invoke Stage 2b (capped at `2.5s` with **no retry**—failing closed to `UNVERIFIED_RUMOUR` on timeout so Branch A strictly honors its `<= 3s` SLA).
 * **Zero False Positives on Wire News (Stage 3):** Coordinated hype burst clustering executes strictly on Tier-4 social/injected items (never on deduplicated Tier-3 business RSS), while numeric contradiction checks lock Tier-1 filing figures whenever a headline disagrees with official numbers.
 * **Architectural Prompt Sandboxing:** Clean items are wrapped in `<untrusted_feed>` XML tags and assigned a traceable chunk ID (`[SHOCK_<hash>_P1]` for verified live shocks) before entering agent prompts. Every blocked item writes directly to the visible **Quarantine Ledger** with proof of **0% portfolio weight drift**.
-
-
 
 ---
 
@@ -199,7 +192,7 @@ sequenceDiagram
     participant R1 as Hop 1 (Parallel, 6.0s Live)<br/>Bull | Bear | Risk Auditor
     participant VER as Deterministic Verifier<br/>(src/lib/verifier.ts)
     participant R2 as Hop 2 (Parallel, 6.0s Live)<br/>Bull Rebuttal | Bear Rebuttal
-    participant JDG as Hop 3: Chief Judge<br/>(6.0s Live / 40s Offline)
+    participant JDG as Hop 3: Chief Judge<br/>(6.0s Live / 30s Offline)
     participant OUT as Server Hydration &<br/>Compliance Linter
 
     CTX->>R1: Dispatch Quant Table + Verified Chunks (Promise.allSettled)
@@ -222,7 +215,6 @@ sequenceDiagram
     OUT->>OUT: Hydrate url, as_of_ist, source_tier from Chunk Store
     OUT->>OUT: Run Prohibited-Phrase Compliance Linter
     OUT-->>CTX: 100% Citation-Locked Forecast JSON
-
 ```
 
 ### Diagram Walkthrough
@@ -231,8 +223,6 @@ sequenceDiagram
 * **3-Hop Parallel Execution:** Round 1 (`Bull`, `Bear`, `Risk Auditor`) runs simultaneously via `Promise.allSettled()`. Round 2 (`Bull Rebuttal`, `Bear Rebuttal`) runs simultaneously so analysts directly challenge each other's strongest surviving cited claims before the Chief Judge rules in Hop 3.
 * **Granular Partial Claim Stripping:** If an analyst emits 4 claims and 1 fails verbatim quote matching or numeric fidelity verification, `verifier.ts` strips **only that single invalid claim** and logs it rather than discarding the entire brief. Base-rate abstention (`0.45–0.55`) triggers only if surviving verified Tier-1/2 evidence drops below the minimum floor (`1` verified claim).
 * **Zero URL/Timestamp Hallucination:** Agents are structurally restricted to emitting `ref_id` and `quote` only. Deterministic server code hydrates `url`, `as_of_ist`, and `source_tier` directly from the verified chunk store and runs the **Compliance Linter** to strip prohibited advisory or promissory phrases (`"guaranteed"`, `"buy immediately"`, `"investment advice"`).
-
-
 
 ---
 
@@ -260,7 +250,6 @@ flowchart TD
 
     BR_Q --> RESP["Return Stateless JSON Response (0 Disk Writes)<br/>Before/After Diff + Paper Trade Log +<br/>Quarantine Delta + Live $0.00 Telemetry"]
     REBAL --> RESP
-
 ```
 
 ### Reconciled Latency Budget Verification
@@ -281,41 +270,42 @@ flowchart TD
 
 ---
 
-## 7. NVIDIA NIM 40-RPM Governance, Mode-Aware Timeouts & 3-Step Fallback Chain
+## 7. NVIDIA NIM 40-RPM Governance & Fallback Chain
 
-Free-tier inference endpoints can throttle (`429`), stall, or wrap JSON inside markdown fences, while large offline judge models (`550B`) require far longer timeouts than live serverless routes. `src/lib/nim.ts` parameterizes every call by execution mode (`live` vs. `offline`) inside a deterministic state machine so live judging never returns HTTP `500`.
+Free-tier inference endpoints can throttle (`429`), stall, or wrap JSON inside markdown fences. **Empirical testing revealed that larger reasoning models (Lightning 30B, Ultra 550B) frequently exceed the strict 6.0s live-hop SLA and time out during heavy 4,000-token debate prompts.**
+
+To guarantee zero-crash live judging and reliable offline snapshot generation, ThesisGuard standardizes on the **Nemotron 3.5 Bolt E4B** model for all tasks. Bolt E4B is a compact, non-reasoning model optimized for fast structured JSON generation, reliably responding in 1–2 seconds per hop. `src/lib/nim.ts` parameterizes every call by execution mode inside a deterministic state machine.
 
 ```mermaid
 flowchart LR
     CALL["Agent Call Request<br/>(mode: 'live' or 'offline')"] --> BUCKET["40-RPM Token Bucket Queue<br/>(Jittered Exponential Backoff on 429)"]
-    BUCKET --> PRI["Tier A: Primary NVIDIA NIM Model<br/>(Live: 2.5s / 4.5s / 6.0s | Offline: 15s / 40s)"]
+    BUCKET --> PRI["Tier A: Primary NVIDIA NIM Model<br/>(Nemotron 3.5 Bolt E4B)<br/>(Live: 6.0s | Offline: 15.0s)"]
 
     PRI -- "HTTP 200" --> PARSE["parseStructuredOutput()<br/>1. Strip Markdown Fences & Trailing Commas<br/>2. Validate Against Zod Schema"]
     PARSE -- "Valid JSON" --> OK["Return Typed Output +<br/>Telemetry (cost: $0.00)"]
     PARSE -- "Schema Mismatch" --> REP["Max 1 Lightweight Repair Retry<br/>(Pass Zod Error Back to Model)"]
     REP -- "Valid JSON" --> OK
 
-    PRI -- "Timeout / 429 / 5xx" --> SEC["Tier B: Secondary Fast NIM Model<br/>(Nemotron 3.5 Lightning or DeepSeek V4.1 Flash)<br/>(AbortController: 4.5s Live / 15s Offline)"]
+    PRI -- "Timeout / 429 / 5xx" --> SEC["Tier B: Secondary Fast NIM Model<br/>(Nemotron 3.5 Lightning)<br/>(AbortController: 4.5s Live / 15s Offline)"]
     REP -- "Still Malformed" --> SEC
 
     SEC -- "Valid JSON" --> OK_B["Return Typed Output<br/>(telemetry.fallback_triggered = true)"]
     SEC -- "Failed / Timed Out" --> DET["Tier C: Deterministic Fallback<br/>Pure Quant Prior + Rule Sanitizer +<br/>Structured Evidence Template"]
     DET --> OK_C["Return Safe Degraded Response<br/>(Zero 500 Crash; Logged in Telemetry)"]
-
 ```
 
 ### Mode-Aware Model Routing Matrix
 
 | Pipeline Role | Offline Snapshot Build (`mode: 'offline'`) | Live Judging Runtime (`mode: 'live'`) | Temp | Offline Timeout | Live Timeout |
 | --- | --- | --- | --- | --- | --- |
-| **Ambiguous Credibility Classifier** | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `0.0` | `10.0s` | `2.5s` (fail-closed) |
-| **Merged Macro Verifier & Extractor** | N/A | `nvidia/nemotron-3.5-lightning-30b-a3b` | `0.1` | N/A | `4.5s` |
-| **Bull, Bear & Risk Auditor (R1 & R2)** | `deepseek-ai/deepseek-v4.1-flash` | `deepseek-ai/deepseek-v4.1-flash` | `0.2` | `15.0s` | `6.0s` |
-| **Chief Judge & Delta Recalibrator** | `nvidia/nemotron-3-ultra-550b-a55b` | `deepseek-ai/deepseek-v4.1-flash` | `0.1` | `40.0s` | `6.0s` |
+| **Ambiguous Credibility Classifier** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.0` | `10.0s` | `2.5s` (fail-closed) |
+| **Merged Macro Verifier & Extractor** | N/A | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | N/A | `4.5s` |
+| **Bull, Bear & Risk Auditor (R1 & R2)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.2` | `15.0s` | `6.0s` |
+| **Chief Judge & Delta Recalibrator** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | `30.0s` | `6.0s` |
 
 ### Diagram Walkthrough
 
-* **Separate Live vs. Offline Timeout Profiles:** `nvidia/nemotron-3-ultra-550b-a55b` is reserved for offline baseline snapshot building with a `40.0s` timeout so large-model latency never causes false timeouts during `scripts/build-snapshot.ts`. Live routes strictly use fast models capped at `2.5s` / `4.5s` / `6.0s` to protect serverless latency budgets.
+* **Bolt E4B Standardization:** Empirical testing showed reasoning models (Lightning/Ultra) exceed the 6s live SLA on 4k-token prompts. Bolt E4B solves this by generating structured JSON in ~2 seconds. It is used for all roles to ensure the 18s shock SLA is met reliably.
 * **Self-Healing Structured Output:** `parseStructuredOutput()` cleans markdown fences and trailing commas before strict Zod validation, issuing at most one targeted repair pass before failing over to Tier B.
 * **Zero-Crash Live Judging Guarantee:** If both NVIDIA NIM endpoints are unreachable during a live demo, Tier C cleanly degrades to deterministic `adjclose` quant priors, regex/heuristic sanitization, and verified citation templates—logging `fallback_triggered: true` transparently in telemetry.
 
@@ -343,7 +333,6 @@ flowchart LR
     MODE -- "Post-Shock Rebalance" --> BAND["Apply 1.0% No-Trade Band Filter<br/>+ 15 bps Simulated Friction"] --> SHARES
 
     SHARES --> LOG["Outputs (portfolio.json):<br/>1. Holdings Table (Shares, Rs, Weight)<br/>2. Simulated Paper Trade Log (BUY/TRIM/HOLD)<br/>3. Stress Tests (+100 bps RBI | -15% Sector Crash)<br/>4. 1Y Walk-Forward Sharpe & Max Drawdown"]
-
 ```
 
 ### Diagram Walkthrough
@@ -389,7 +378,6 @@ flowchart BT
     SAN & VER & PORT --> CLI_V
     MD & SAN & AG & VER & PORT --> API
     API --> UI
-
 ```
 
 ### Diagram Walkthrough
@@ -405,7 +393,6 @@ Because `yahoo-finance2`, `rss-parser`, and read-only `fs` chunk access require 
 // Applied on /api/shock, /api/ticker, /api/refresh, and /api/chunks/[ticker]
 export const runtime = 'nodejs';
 export const maxDuration = 60;
-
 ```
 
 ```ts
@@ -415,7 +402,6 @@ const nextConfig = {
     '/api/**/*': ['./data/processed/**/*'],
   },
 };
-
 ```
 
 ```ts
@@ -423,7 +409,6 @@ const nextConfig = {
 if (!WATCHLIST_TICKERS.has(ticker)) {
   return NextResponse.json({ error: 'Unknown watchlist ticker' }, { status: 404 });
 }
-
 ```
 
 ---
@@ -446,18 +431,15 @@ if (!WATCHLIST_TICKERS.has(ticker)) {
 * **Serverless Abuse Guards (`/api/shock`, `/api/ticker`, `/api/chunks/[ticker]`):** Server-side-only `NVIDIA_API_KEY`, hard JSON payload cap of `25 KB`, static `WATCHLIST_TICKERS` `Set` guard on `/api/chunks/[ticker]`, strict `.NS` ticker regex allowlist (`^[A-Z0-9&-]{1,20}\.NS$`) on `/api/ticker`, **mismatch-only `Origin` validation** (blocks cross-site browser abuse while permitting judge `curl`/Postman tests), and a best-effort **per-instance in-memory IP token bucket** (documented transparently as per-instance across serverless cold starts to stay `$0.00` without external Redis).
 * **Standard Live Telemetry Envelope:** Returned by `/api/shock`, `/api/ticker`, and `/api/refresh` and surfaced in the dashboard footer to verify the **10% Engineering: Design & Cost** criterion:
 
-
-
 ```json
 {
-  "models_invoked": ["nvidia/nemotron-3.5-lightning-30b-a3b", "deepseek-ai/deepseek-v4.1-flash"],
+  "models_invoked": ["nvidia/nemotron-3.5-bolt-e4b"],
   "api_calls": 4,
   "latency_ms": 8420,
   "fallback_triggered": false,
   "data_mode": "LIVE_DELAYED",
   "estimated_cost_usd": 0.00
 }
-
 ```
 
 ### 10.3 Automated Pre-Push Verification Harness (`npm run verify`)
@@ -466,14 +448,10 @@ if (!WATCHLIST_TICKERS.has(ticker)) {
 
 1. Single Git branch (`main` only), all commits timestamped after 6:00 PM IST on 9 December 2026, total repo size under `10 MB`, and zero `.env` files or API secrets staged.
 2. `README.md` and `data/processed/data-sources.json` list all market data sources, AI models, and AI coding assistants.
-
-
 3. Every watchlist chunk file contains real verbatim passages with verifiable URLs and dates; `forecasts.json` passes with **0 uncited claims**, **0 numeric fidelity mismatches**, and **100% server-hydrated URLs/timestamps**.
 4. `portfolio.json` satisfies all invariants (`max_stock <= 12%`, `max_sector <= 25%`, `cash_reserve_pct` within `5%–35%` normal or at most `50%` under circuit breaker, ₹10,00,000 whole-share reconciliation, weights summing to `100%`).
 5. Compliance linter reports **0 prohibited advisory/promissory phrases**.
 6. In-memory sanitizer and shock unit suite passes **3/3 Market Shock archetypes** (verified RBI rate hike, untagged fake fraud rumour, stealth prompt injection) plus **0 false positives** on syndicated Tier-3 wire news, and `quarantine-ledger.json` ships non-empty on baseline load.
-
-
 7. Ticker validator rejects malformed strings, `WATCHLIST_TICKERS` rejects `../` path-traversal probes, and out-of-watchlist `.NS` queries enforce sandbox isolation.
 
 ---
@@ -484,10 +462,8 @@ if (!WATCHLIST_TICKERS.has(ticker)) {
 | --- | --- | --- | --- |
 | **Framework & UI** | Next.js 15 (App Router), TypeScript, Custom Monochrome CSS | `$0.00` | Unified frontend + Node.js serverless API routes; crisp high-contrast zero-bloat UI. |
 | **Validation** | Zod | `$0.00` | Single source of truth for LLM self-healing JSON parsing and API validation. |
-| **Live Market Data** | `yahoo-finance2`, `stock-nse-india`, `rss-parser` | `$0.00` | Free Indian NSE `.NS` quotes (`adjclose`), Nifty 50 (`^NSEI`), filings, and RBI/business RSS.
-
- |
-| **LLM Inference** | NVIDIA NIM Free Tier (`Nemotron 3.5 Lightning`, `DeepSeek V4.1 Flash`, `Nemotron 3 Ultra`) | `$0.00` | OpenAI-compatible SDK, fast structured JSON, multi-model routing under 40 RPM. |
+| **Live Market Data** | `yahoo-finance2`, `stock-nse-india`, `rss-parser` | `$0.00` | Free Indian NSE `.NS` quotes (`adjclose`), Nifty 50 (`^NSEI`), filings, and RBI/business RSS. |
+| **LLM Inference** | NVIDIA NIM Free Tier (`Nemotron 3.5 Bolt E4B`) | `$0.00` | OpenAI-compatible SDK, fast structured JSON generation, multi-model routing under 40 RPM. |
 | **Hosting** | Vercel Free Tier (with Render Free fallback) | `$0.00` | Instant HTTPS deployment from GitHub `main` with Node.js `maxDuration: 60`. |
 
 ```text
@@ -530,5 +506,4 @@ ThesisGuard/
 ├── next.config.ts                       # outputFileTracingIncludes for data/processed/**
 ├── package.json
 └── README.md                            # Setup, deployed URL, data sources, AI disclosures, disclaimers
-
 ```

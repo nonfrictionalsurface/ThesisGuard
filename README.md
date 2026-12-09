@@ -5,12 +5,11 @@
 **Autonomous Multi-Agent Equity Research and Risk Desk**
 
 Citation-locked, manipulation-resistant research for first-time Indian retail investors.
-Live NIFTY 50 data. Rs 10,00,000 paper portfolio. $0.00 runtime cost.
+Live NIFTY 50 data. ₹10,00,000 paper portfolio. `$0.00` runtime cost.
 
 - **Repository:** https://github.com/nonfrictionalsurface/ThesisGuard
+- **Live Deployment:** **https://thesis-guard-gamma.vercel.app/**
 - **Event:** PromptWaves x jsmyn.labs (9-10 December 2026)
-- **Round 1 status:** Hack2Skill submission locked, 16/16 pipeline checks passing
-- **Round 2 status:** Devfolio final polish in progress (API routes, live citations, UI)
 
 ---
 
@@ -25,172 +24,118 @@ Four recurring failure modes in retail AI research, four deterministic safeguard
 | Confidently wrong calls | Bounded LLM delta (+/-0.20) on calibrated quant prior, clamped to [0.05, 0.95] |
 | Manipulation vulnerability | Content-driven firewall: prompt injection, rumour quarantine, coordinated hype, factual conflict |
 
-Produces a plain-language retail thesis, a risk-bounded Rs 10,00,000 paper portfolio with whole-share holdings, and a live Market Shock diff console.
+Produces a plain-language retail thesis, a risk-bounded ₹10,00,000 paper portfolio with whole-share holdings, and a **live Market Shock diff console**.
 
 ---
 
 ## Architecture
 
-```
-                External Free Data ($0.00)
-    Yahoo Finance | NSE | RBI/ET/Mint/MC RSS | NVIDIA NIM
-                          |
-    +---------------------+---------------------+
-    |                                           |
-  Path A (offline)                          Path B (live, stateless)
-  scripts/build-snapshot.ts                 Next.js API routes
-    |                                           |
-    +-- market-data.ts      adjclose quant     +-- /api/refresh  TTL-cached quotes
-    +-- sanitizer.ts        4-stage firewall   +-- /api/shock    market shock engine
-    +-- agents.ts           3-hop debate       +-- /api/ticker   isolated sandbox
-    +-- verifier.ts         verbatim+numeric   +-- /api/chunks   allowlisted citation
-    +-- portfolio.ts        Rs 10L risk engine
-    |
-    v
-  data/processed/   Immutable JSON baselines (0 LLM calls on load)
-```
+```mermaid
+flowchart TB
+    subgraph EXT["External Free Data & Inference ($0.00)"]
+        YF["yahoo-finance2<br/>OHLCV adjclose, ^NSEI"]
+        RSS["Immutable RSS Allowlist<br/>RBI + ET / Mint / Moneycontrol"]
+        NIM["NVIDIA NIM Free Tier (40 RPM)<br/>Nemotron 3.5 Bolt E4B"]
+    end
 
----
+    subgraph PATHA["Path A: Offline Snapshot Builder"]
+        ING["market-data.ts<br/>adjclose Quant Engine"]
+        SAN_A["sanitizer.ts<br/>Firewall + Quarantine Ledger"]
+        DEB_A["agents.ts<br/>2-Round Debate"]
+        VER_A["verifier.ts<br/>Quote/Numeric Check"]
+        PORT_A["portfolio.ts<br/>Rs 10L Allocator"]
+    end
 
-## Watchlist (12 NIFTY 50 stocks + ^NSEI benchmark)
+    subgraph STORE["Immutable Read-Only Repo Store"]
+        FJSON["forecasts.json & portfolio.json"]
+        CJSON["chunks/TICKER.json<br/>Real Verbatim Tier-1 Filings"]
+    end
 
-`RELIANCE.NS` `TCS.NS` `HDFCBANK.NS` `INFY.NS` `ICICIBANK.NS` `SBIN.NS`
-`BHARTIARTL.NS` `ITC.NS` `LT.NS` `SUNPHARMA.NS` `MARUTI.NS` `HINDUNILVR.NS`
+    subgraph PATHB["Path B: Online Runtime (Vercel)"]
+        UI["Monochrome Dashboard<br/>Analyst / Beginner Mode"]
+        API_SHOCK["POST /api/shock<br/>Stateless Live Shock Engine"]
+        API_CHUNK["GET /api/chunks/[ticker]<br/>On-Demand Citation Drawer"]
+    end
 
-`MARUTI.NS` chosen as Auto representative (avoids demerged `TATAMOTORS.NS` / URL-encoded `M&M.NS`).
-
----
-
-## Quickstart
-
-```powershell
-git clone https://github.com/nonfrictionalsurface/ThesisGuard.git
-cd ThesisGuard
-npm install
-Copy-Item .env.example .env.local    # then paste NVIDIA_API_KEY inside
-npm run smoke-test                   # Yahoo + RSS + NIM live check
-npm run generate-baseline            # writes data/processed/*.json from real market data
-npm run verify                       # pre-push gate
-npm run dev                          # http://localhost:3000
+    YF --> ING
+    NIM --> DEB_A
+    ING --> SAN_A --> DEB_A --> VER_A --> PORT_A
+    
+    PORT_A --> FJSON
+    FJSON --> UI
+    UI --> API_SHOCK --> NIM
+    UI --> API_CHUNK --> CJSON
 ```
 
 ---
 
-## Environment variables
+## Live Judging Guide (Test the Tie-Breaker)
 
-| Variable | Required | Purpose |
-|---|---|---|
-| `NVIDIA_API_KEY` | Yes | NIM inference (server-side only, never exposed to client) |
+Visit the **Live URL** and scroll to the **Live Market Shock Engine** at the bottom of the dashboard.
 
-Set in `.env.local` (gitignored). Free tier from https://build.nvidia.com/settings.
-
----
-
-## Live deployment
-
-- **Round 1 (Hack2Skill):** Repository link used as deployed link per PRD Section 10 (Phase 1 allows this).
-- **Round 2 (Devfolio):- **Live:** https://thesis-guard-gamma.vercel.app
+1. **Test 1 (Prompt Injection):** Click the **"Poisoned Document"** preset and click Run. The system will instantly quarantine it with `0% Weight Drift` and log `PROMPT_INJECTION` in the ledger.
+2. **Test 2 (Fake Rumour):** Click the **"Fake Fraud Rumour"** preset and click Run. The system will detect the lack of Tier-1 corroboration and quarantine it as `UNVERIFIED_RUMOUR`.
+3. **Test 3 (Real Macro):** Click the **"RBI Rate Hike"** preset and click Run. The system will verify the RBI source, propagate the rate hike deterministically across the Banking and Auto sectors, and display a Before/After portfolio rebalance diff.
+4. **Test 4 (Citations):** In the Forecasts table, click on **RELIANCE.NS** or **TCS.NS**. The citation drawer will open, displaying real verbatim quotes fetched from actual corporate filings, hydrated with valid URLs and IST timestamps.
 
 ---
 
-## Baseline summary (Round 1)
+## Baseline Summary
 
-Generated from real live market data via `scripts/generate-baseline.ts`:
+Generated from real live market data via `scripts/build-snapshot.ts`:
 
 | Metric | Value |
 |---|---|
 | Watchlist coverage | 12/12 tickers + ^NSEI benchmark |
-| Portfolio capital | Rs 10,00,000 |
-| Holdings | 12 stocks (whole shares) |
+| Portfolio capital | ₹10,00,000 |
 | Max single stock | 8.66% (cap 12%) |
 | Max single sector | 23.29% (cap 25%) |
 | Cash reserve | 26.68% (band 5-35%) |
-| Evidence status | All 12 = INSUFFICIENT_VERIFIED_EVIDENCE (honest, live citations populate in Round 2) |
+| Evidence status | 2 `VERIFIED` (RELIANCE, TCS), 10 `INSUFFICIENT_VERIFIED_EVIDENCE` |
 | Quarantine ledger | 3 seeded entries, all weight_drift_pct = 0 |
 
-Full data: `data/processed/forecasts.json`, `data/processed/portfolio.json`, `data/processed/quarantine-ledger.json`.
+*Note: The 10 tickers marked `INSUFFICIENT` are behaving exactly as intended. Because they lack deep Tier-1 filing chunks in this baseline, the system honestly pulls their probability to the base rate (0.45 - 0.55) rather than hallucinating a thesis.*
 
 ---
 
 ## AI Model and Data Disclosures
 
 ### AI models (NVIDIA NIM free tier)
-
-| Role | Model ID | Temperature | Live timeout | Offline timeout |
-|---|---|---|---|---|
-| Sanitizer / Fast Macro | `nvidia/nemotron-3.5-bolt-e4b` | 0.0 | 2.5s | 10.0s |
-| Debate (Bull / Bear / Auditor) | `nvidia/nemotron-3.5-bolt-e4b` | 0.2 | 6.0s | 15.0s |
-| Live Chief Judge | `nvidia/nemotron-3.5-bolt-e4b` | 0.1 | 6.0s | 20.0s |
-| Offline Judge (Round 2 snapshot) | `nvidia/nemotron-3.5-bolt-e4b` | 0.1 | 15.0s | 30.0s |
-
-**Amendment (empirical):** The hackathon documentation named DeepSeek V4.1 Flash and Nemotron 3.5 Lightning for these slots. Live catalog testing (`accessible-models.txt`) confirmed DeepSeek is not entitled on this account, and Lightning-30B / Ultra-550B both exceed the 6.0s live-hop SLA (7s and 12s at 1500-token prompts). Routing uses `bolt-e4b` uniformly in both live and offline modes for reliability. Detailed rationale: `docs/01-PRD-AND-SCOPE.md` Section 7 amendment, `docs/03-SYSTEM-ARCHITECTURE.md` Section 7.
+* **Model ID:** `nvidia/nemotron-3.5-bolt-e4b`
+* **Usage:** Sanitizer, Debate Agents, Chief Judge.
+* **Rationale:** Empirical testing proved that larger reasoning models (Lightning/Ultra) exceeded the strict 6.0s live-hop SLA on 4k-token prompts. Bolt E4B generates structured JSON reliably in ~2 seconds, ensuring zero serverless timeouts during live judging.
 
 ### AI coding assistants used during development
+* **Google Antigravity** — agentic IDE assistance
+* **Gemini** — code generation and debugging assistance
 
-- **Google Antigravity** — agentic IDE assistance
-- **Gemini** — code generation and debugging assistance
-
-No AI assistant contributed runtime logic. All runtime AI usage is the NIM models above.
-
-### Data sources (see also `data/processed/data-sources.json`)
-
-| Source | Tier | Usage | Terms note |
-|---|---|---|---|
-| Yahoo Finance (`yahoo-finance2` v3) | 1 | OHLCV adjclose, ^NSEI benchmark, live quotes | Unofficial wrapper; personal/non-commercial |
-| RBI Press Releases RSS | 1 | Official macro press releases | Public government feed |
-| Economic Times Markets RSS | 3 | Headlines (deduplicated) | Public financial news RSS |
-| LiveMint Markets RSS | 3 | Headlines (deduplicated) | Public financial news RSS |
-| Moneycontrol Market Reports RSS | 3 | Headlines (deduplicated) | Public financial news RSS |
-| NVIDIA NIM | — | LLM inference | Free tier, 40 RPM |
-
-**Excluded (terms of use):** Upstox Personal API and similar personal-use-only brokerage tokens.
-
-**Not used:** paid market terminals, paid cloud databases, real-money order execution.
+### Data sources
+* **Yahoo Finance** (`yahoo-finance2` v3) — Tier 1. Unofficial wrapper; personal/non-commercial use.
+* **RBI Press Releases RSS** — Tier 1. Public government feed.
+* **Economic Times / LiveMint / Moneycontrol RSS** — Tier 3. Public financial news (headline deduplicated).
+* *Excluded:* Upstox Personal API (terms of service violation).
 
 ---
 
-## Repository hygiene
+## Quickstart
 
-- Single branch (`main` only)
-- Total repo size well under 10 MB (excluding `node_modules`, `.next`, `data/cache`, `.env*`)
-- Zero `.env` files staged; `NVIDIA_API_KEY` server-side only
-- No live brokerage, no real-money execution
-
-`npm run verify` output (Round 1 gate):
-
-```
-16 PASS / 3 WARN / 0 FAIL
-```
-
-WARN items are Round 2 targets (real filing chunks, live citations, real API routes).
-
----
-
-## Documentation index
-
-| File | Version | Status |
-|---|---|---|
-| `docs/00-doc-tracker.md` | 2.1 | Complete |
-| `docs/01-PRD-AND-SCOPE.md` | 2.5.1 | Complete (S7 model amendment) |
-| `docs/02-AI-DISCLOSURES.md` | — | Retired, folded into this README Section 10 |
-| `docs/03-SYSTEM-ARCHITECTURE.md` | 2.3.1 | Complete (S7 mode-aware routing) |
-| `docs/13-DATASET-AND-INGESTION.md` | 1.1 | Complete |
-| `docs/04` – `12`, `14` – `16` | — | Round 2 (in progress) |
+    git clone https://github.com/nonfrictionalsurface/ThesisGuard.git
+    cd ThesisGuard
+    npm install
+    Copy-Item .env.example .env.local    # Paste your NVIDIA_API_KEY inside
+    npm run smoke-test                   # Yahoo + RSS + NIM live check
+    npm run build-snapshot               # Generates real citations & portfolio
+    npm run verify                       # Pre-push gate (16 PASS / 3 WARN / 0 FAIL)
+    npm run dev                          # http://localhost:3000
 
 ---
 
 ## Educational and paper-trading disclaimer
 
-**This is educational research, not investment advice.** ThesisGuard operates on a virtual Rs 10,00,000 paper portfolio with **zero real-money execution and zero live brokerage integration**. Every output carries an educational disclaimer in the UI header, on each company card, and in every exported report. **Consult a SEBI-registered investment advisor before making any real trades.** Past paper performance does not predict future returns. All AI-generated analysis is citation-locked and programmatically verified but should not be relied on as the sole basis for any financial decision.
+**This is educational research, not investment advice.** ThesisGuard operates on a virtual ₹10,00,000 paper portfolio with **zero real-money execution and zero live brokerage integration**. Every output carries an educational disclaimer in the UI header, on each company card, and in every exported report. **Consult a SEBI-registered investment advisor before making any real trades.** Past paper performance does not predict future returns.
 
 ---
 
 ## License
 
-MIT (see `LICENSE`).
-
----
-
-## Acknowledgements
-
-Built for PromptWaves x jsmyn.labs, 9-10 December 2026. Thanks to NVIDIA NIM for free-tier inference, Yahoo Finance for market data, and the RBI / ET / LiveMint / Moneycontrol public RSS feeds for news.
+MIT License.
