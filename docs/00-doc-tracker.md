@@ -33,7 +33,7 @@
 | `[x]` | P1 | `docs/04-MULTI-AGENT-DEBATE.md` | System prompts, strict JSON schemas, and debate consensus protocol for Bull Analyst, Bear Analyst, Risk Auditor, and Chief Judge agents. |
 | `[x]` | P1 | `docs/05-CITATION-VERIFIER.md` | Deterministic chunk ID convention and exact-quote programmatic verifier guaranteeing 0% uncited claims and server-side URL hydration. |
 | `[x]` | P1 | `docs/06-FORECAST-CALIBRATION.md` | Quantitative baseline formulas (momentum, volatility, filing surprises) + Brier-calibrated probability bounds (`0.05`–`0.95`). |
-
+| [x] | P2 | docs/17-TESTING-STRATEGY.md | 6-test harness strategy, zero-trust architecture, and pre-push verification gate. |
 ### Group C — Security, Risk Management & UX Guardrails
 
 | Status | Priority | File | Scope & Deliverable |
