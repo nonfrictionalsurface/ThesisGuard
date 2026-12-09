@@ -1,9 +1,10 @@
-import ShockConsole from '../components/ShockConsole';
-import ForecastTable from '../components/ForecastTable';
 export const runtime = 'nodejs';
 
 import fs from 'fs';
 import path from 'path';
+import ShockConsole from '../components/ShockConsole';
+import ForecastTable from '../components/ForecastTable';
+import RefreshButton from '../components/RefreshButton';
 
 interface Forecast {
   ticker: string; sector: string; direction: string;
@@ -35,15 +36,19 @@ export default function Page() {
 
   return (
     <div className="wrap">
-      <ShockConsole />
       <div className="banner" role="alert">
         <strong>PAPER TRADING ONLY - EDUCATIONAL RESEARCH, NOT INVESTMENT ADVICE.</strong> No real money. No brokerage. Consult a SEBI-registered advisor before any real trades.
       </div>
 
-      <h1>ThesisGuard</h1>
-      <p className="tagline">
-        Autonomous Multi-Agent Equity Research & Risk Desk - NIFTY 50 - Rs 10,00,000 Paper Portfolio - as of {p.as_of_ist}
-      </p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: '24px' }}>
+        <div>
+          <h1>ThesisGuard</h1>
+          <p className="tagline" style={{ marginBottom: 0 }}>
+            Autonomous Multi-Agent Equity Research & Risk Desk - NIFTY 50 - Rs 10,00,000 Paper Portfolio - as of {p.as_of_ist}
+          </p>
+        </div>
+        <RefreshButton />
+      </div>
 
       <section aria-label="Key Portfolio Metrics" className="kpi-row">
         <div className="kpi"><div className="label">Capital</div><div className="value">Rs {fmt(p.total_capital_inr, 0)}</div></div>
@@ -86,6 +91,26 @@ export default function Page() {
         </table>
       </section>
 
+      <section aria-labelledby="stress-heading">
+        <h2 id="stress-heading">Stress tests</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Scenario</th>
+              <th scope="col">Impact</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.stress_tests.map((s) => (
+              <tr key={s.scenario}>
+                <td>{s.scenario}</td>
+                <td>{fmt(s.estimated_portfolio_impact_pct)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
       <section aria-labelledby="ledger-heading">
         <h2 id="ledger-heading">Quarantine ledger ({l.entries.length} interceptions)</h2>
         <table>
@@ -109,6 +134,12 @@ export default function Page() {
           </tbody>
         </table>
       </section>
+
+      <ShockConsole />
+      
+      <div className="foot">
+        ThesisGuard v1.0 - Round 2 - 0 LLM calls on page load - Repo: github.com/nonfrictionalsurface/ThesisGuard
+      </div>
     </div>
   );
 }
