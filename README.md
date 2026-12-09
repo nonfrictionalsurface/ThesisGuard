@@ -89,7 +89,7 @@ Set in `.env.local` (gitignored). Free tier from https://build.nvidia.com/settin
 ## Live deployment
 
 - **Round 1 (Hack2Skill):** Repository link used as deployed link per PRD Section 10 (Phase 1 allows this).
-- **Round 2 (Devfolio):** Vercel production URL to be added after Phase 2 deploy.
+- **Round 2 (Devfolio):- **Live:** https://thesis-guard-gamma.vercel.app
 
 ---
 
