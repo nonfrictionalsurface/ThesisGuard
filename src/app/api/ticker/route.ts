@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TickerRequestSchema, NSE_TICKER_REGEX } from '@/lib/schemas';
+import { TickerRequestSchema } from '@/lib/schemas';
 import { WATCHLIST_TICKERS } from '@/lib/watchlist';
 import { computeQuantTable } from '@/lib/market-data';
 import { computeAllQuantTables } from '@/lib/market-data';
@@ -26,8 +26,7 @@ export async function POST(req: NextRequest) {
     // Fetch benchmark context first
     const { benchmark } = await computeAllQuantTables();
     
-    // We can't easily get the daily returns context here without refactoring market-data, 
-    // so for the sandbox we just do a simplified quant fetch.
+    // For the sandbox, we do a simplified quant fetch.
     const quant = await computeQuantTable(ticker, {
       return12w_pct: 0,
       vol_pct: benchmark.volatility_annualized_pct,
