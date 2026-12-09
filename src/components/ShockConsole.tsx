@@ -69,6 +69,8 @@ export default function ShockConsole() {
           {result.security_verdict === 'ACCEPTED_REBALANCED' && (
             <div className="rebalance-result">
               <p><strong>Event Type:</strong> {result.is_macro ? 'Macro Event' : 'Single Stock'}</p>
+              
+              <h4 style={{ marginTop: '12px', color: '#fff' }}>Probability & Weight Diff</h4>
               <table className="diff-table">
                 <thead>
                   <tr><th>Ticker</th><th>P(Beat) Before</th><th>P(Beat) After</th><th>Weight Before</th><th>Weight After</th></tr>
@@ -85,6 +87,37 @@ export default function ShockConsole() {
                   ))}
                 </tbody>
               </table>
+
+              {result.paper_trade_entries && result.paper_trade_entries.length > 0 && (
+                <>
+                  <h4 style={{ marginTop: '16px', color: '#fff' }}>Simulated Paper Trades</h4>
+                  <table className="diff-table">
+                    <thead>
+                      <tr><th>Action</th><th>Ticker</th><th>Shares</th><th>Price (Rs)</th></tr>
+                    </thead>
+                    <tbody>
+                      {result.paper_trade_entries.map((t: any, i: number) => (
+                        <tr key={i}>
+                          <td style={{ color: t.action === 'SIMULATED_BUY' ? '#6e9' : '#f88' }}>{t.action}</td>
+                          <td>{t.ticker}</td>
+                          <td>{t.shares}</td>
+                          <td>{t.price_inr.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Telemetry Footer */}
+          {result.telemetry && (
+            <div className="telemetry-bar">
+              <span>Models: {result.telemetry.models_invoked?.join(', ') || 'Deterministic Only'}</span>
+              <span>API Calls: {result.telemetry.api_calls || 0}</span>
+              <span>Latency: {result.telemetry.latency_ms || 0}ms</span>
+              <span>Cost: $0.00</span>
             </div>
           )}
         </div>
