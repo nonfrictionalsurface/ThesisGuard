@@ -1,3 +1,4 @@
+import ShockConsole from '../components/ShockConsole';
 export const runtime = 'nodejs';
 
 import fs from 'fs';
@@ -33,6 +34,7 @@ export default function Page() {
 
   return (
     <div className="wrap">
+      <ShockConsole />
       <div className="banner" role="alert">
         <strong>PAPER TRADING ONLY - EDUCATIONAL RESEARCH, NOT INVESTMENT ADVICE.</strong> No real money. No brokerage. Consult a SEBI-registered advisor before any real trades.
       </div>

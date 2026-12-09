@@ -51,3 +51,32 @@ th { color: #999; text-transform: uppercase; font-size: 11px; letter-spacing: 0.
 td { color: #e6e6e6; }
 .pill.up { border-color: #4d8; color: #8fb; }
 .pill.down { border-color: #d44; color: #f99; }
+
+/* Shock Console Styles */
+.shock-console {
+  margin-top: 40px; padding: 24px; border: 1px solid #333; background: #050505;
+}
+.shock-console .desc { color: #888; font-size: 12px; margin-bottom: 16px; }
+.preset-buttons { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.preset-buttons button {
+  background: #111; border: 1px solid #444; color: #ccc; padding: 6px 12px;
+  cursor: pointer; font-family: monospace; font-size: 12px; border-radius: 4px;
+}
+.preset-buttons button:hover { background: #222; border-color: #666; }
+.shock-console textarea {
+  width: 100%; background: #000; border: 1px solid #444; color: #e6e6e6;
+  padding: 12px; font-family: monospace; font-size: 13px; margin-bottom: 16px;
+  resize: vertical;
+}
+.run-btn {
+  background: #fff; color: #000; border: none; padding: 10px 20px;
+  font-weight: 600; font-family: monospace; cursor: pointer; border-radius: 4px;
+}
+.run-btn:disabled { background: #555; cursor: not-allowed; }
+.result-box { margin-top: 24px; padding: 16px; border: 1px solid #222; background: #0a0a0a; }
+.result-box h3 { color: #fff; margin-bottom: 12px; font-size: 14px; }
+.quarantine-result { color: #f88; }
+.rebalance-result { color: #6e9; }
+.diff-table { width: 100%; margin-top: 12px; }
+.diff-table th { color: #999; font-size: 11px; }
+.diff-table td { color: #e6e6e6; font-size: 12px; }
