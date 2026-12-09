@@ -1,6 +1,6 @@
 // ThesisGuard - src/lib/nim.ts
 // NVIDIA NIM inference client. Zero framework imports.
-// Spec: docs/03 Ãƒâ€šÃ‚Â§7 (routing matrix), docs/01 Ãƒâ€šÃ‚Â§NFR (timeouts).
+// Spec: docs/03 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§7 (routing matrix), docs/01 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§NFR (timeouts).
 //
 // Routing:
 //   sanitizer       -> bolt-e4b          (fast, non-reasoning, 2.5s live)
@@ -22,7 +22,7 @@ import {
 } from './schemas';
 
 // ============================================================
-// 1. ROUTING TABLE (spec: docs/03 Ãƒâ€šÃ‚Â§7)
+// 1. ROUTING TABLE (spec: docs/03 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§7)
 // ============================================================
 
 export const NIM_MODELS = {
@@ -61,24 +61,24 @@ export const NIM_ROUTING: Record<NimRole, RouteConfig> = {
     maxTokens: 300,
   },
   debate: {
-    primary: { live: NIM_MODELS.BOLT, offline: NIM_MODELS.LIGHTNING },
-    fallback: { live: NIM_MODELS.LIGHTNING, offline: NIM_MODELS.BOLT },
+    primary: { live: NIM_MODELS.BOLT, offline: NIM_MODELS.BOLT },
+    fallback: { live: NIM_MODELS.LIGHTNING, offline: NIM_MODELS.LIGHTNING },
     temperature: 0.2,
     timeoutMs: { live: 6000, offline: 15000 },
     maxTokens: 500,
   },
   live_judge: {
-    primary: { live: NIM_MODELS.BOLT, offline: NIM_MODELS.LIGHTNING },
-    fallback: { live: NIM_MODELS.LIGHTNING, offline: NIM_MODELS.ULTRA },
+    primary: { live: NIM_MODELS.BOLT, offline: NIM_MODELS.BOLT },
+    fallback: { live: NIM_MODELS.LIGHTNING, offline: NIM_MODELS.LIGHTNING },
     temperature: 0.1,
-    timeoutMs: { live: 6000, offline: 20000 },
+    timeoutMs: { live: 6000, offline: 15000 },
     maxTokens: 600,
   },
   offline_judge: {
-    primary: { live: NIM_MODELS.ULTRA, offline: NIM_MODELS.ULTRA },
+    primary: { live: NIM_MODELS.BOLT, offline: NIM_MODELS.BOLT },
     fallback: { live: NIM_MODELS.LIGHTNING, offline: NIM_MODELS.LIGHTNING },
     temperature: 0.1,
-    timeoutMs: { live: 20000, offline: 40000 },
+    timeoutMs: { live: 15000, offline: 20000 },
     maxTokens: 1000,
   },
 };

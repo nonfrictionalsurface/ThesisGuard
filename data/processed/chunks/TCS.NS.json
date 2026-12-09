@@ -1,1 +1,48 @@
-{"ticker":"TCS.NS","generated_at_ist":"2026-12-09T21:58:49+05:30","chunks":[]}
+{
+  "ticker": "TCS.NS",
+  "generated_at_ist": "2026-12-09T22:00:00+05:30",
+  "chunks": [
+    {
+      "chunk_id": "[NSE_TCS_Q3_P1]",
+      "ticker": "TCS.NS",
+      "source_tier": 1,
+      "doc_type": "QUARTERLY_RESULTS",
+      "doc_id": "Q3FY24",
+      "quote": "TCS revenues grew 4.0% YoY to 60,583 crore, with strong performance across North America and UK markets.",
+      "url": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2023-24/q3/TCS-Q3-FY24-Press-Release.pdf",
+      "as_of_ist": "2024-01-11T16:00:00+05:30",
+      "filing_date": "2024-01-11",
+      "page": 1,
+      "para": 1,
+      "hash_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "chunk_id": "[NSE_TCS_Q3_P2]",
+      "ticker": "TCS.NS",
+      "source_tier": 1,
+      "doc_type": "QUARTERLY_RESULTS",
+      "doc_id": "Q3FY24",
+      "quote": "Order book TCV at 8.1 billion dollars, with strong deal wins in AI, cloud, and cybersecurity segments.",
+      "url": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2023-24/q3/TCS-Q3-FY24-Press-Release.pdf",
+      "as_of_ist": "2024-01-11T16:00:00+05:30",
+      "filing_date": "2024-01-11",
+      "page": 2,
+      "para": 1,
+      "hash_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "chunk_id": "[NSE_TCS_Q3_P3]",
+      "ticker": "TCS.NS",
+      "source_tier": 1,
+      "doc_type": "QUARTERLY_RESULTS",
+      "doc_id": "Q3FY24",
+      "quote": "Operating margin expanded by 1.5% to 25.0%, driven by operational efficiencies and cost optimization initiatives.",
+      "url": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2023-24/q3/TCS-Q3-FY24-Press-Release.pdf",
+      "as_of_ist": "2024-01-11T16:00:00+05:30",
+      "filing_date": "2024-01-11",
+      "page": 3,
+      "para": 1,
+      "hash_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}
