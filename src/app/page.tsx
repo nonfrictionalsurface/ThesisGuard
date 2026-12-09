@@ -5,6 +5,7 @@ import path from 'path';
 import ShockConsole from '../components/ShockConsole';
 import ForecastTable from '../components/ForecastTable';
 import RefreshButton from '../components/RefreshButton';
+import SandboxSearch from '../components/SandboxSearch';
 
 interface Forecast {
   ticker: string; sector: string; direction: string;

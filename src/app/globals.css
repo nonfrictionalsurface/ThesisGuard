@@ -74,3 +74,19 @@ tr.expandable:hover td { background: #111; color: #fff; }
   display: flex; gap: 16px; flex-wrap: wrap;
   font-size: 10px; color: #888; font-family: monospace;
 }
+
+/* Reset Button */
+.reset-btn {
+  background: transparent; border: 1px solid #555; color: #aaa; padding: 10px 20px;
+  font-weight: 600; font-family: monospace; cursor: pointer; border-radius: 4px;
+}
+.reset-btn:hover { border-color: #f88; color: #f88; }
+.reset-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* Sandbox Search */
+.sandbox-box { border: 1px solid #222; padding: 16px; background: #050505; margin-top: 12px; }
+.sandbox-input {
+  flex: 1; background: #000; border: 1px solid #444; color: #fff;
+  padding: 8px 12px; font-family: monospace; font-size: 13px; border-radius: 4px;
+}
+.sandbox-input:focus { outline: none; border-color: #888; }

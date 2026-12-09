@@ -42,8 +42,8 @@ export default function ForecastTable({ forecasts }: { forecasts: Forecast[] }) 
           <tr>
             <th scope="col">Ticker</th>
             <th scope="col">Sector</th>
-            <th scope="col">P(beat NIFTY)</th>
-            <th scope="col">Evidence</th>
+            <th scope="col" title="The probability that this stock will beat the NIFTY 50 index over the next 4 weeks.">P(beat NIFTY)</th>
+            <th scope="col" title="VERIFIED means the thesis is backed by real, verbatim corporate filing excerpts. INSUFFICIENT means it was pulled to the base rate.">Evidence</th>
             <th scope="col">Thesis</th>
           </tr>
         </thead>
