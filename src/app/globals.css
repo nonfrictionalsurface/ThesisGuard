@@ -35,3 +35,19 @@ tr:hover td { background: #0a0a0a; }
 .pill.down { border-color: #a33; color: #f88; }
 .pill.neutral { border-color: #555; color: #999; }
 .foot { margin-top: 40px; padding-top: 16px; border-top: 1px solid #222; color: #555; font-size: 11px; }
+/* Accessibility fixes */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.site-header {
+  border-bottom: 1px solid #333; padding: 12px 0; background: #050505;
+}
+.site-header .wrap { padding: 0 24px; display: flex; justify-content: space-between; align-items: center; }
+.site-header .logo { font-weight: 600; font-size: 16px; color: #fff; }
+.site-header .status-badge { font-size: 11px; color: #6e9; border: 1px solid #2b5; padding: 2px 8px; border-radius: 10px; }
+.tagline { color: #aaa; font-size: 13px; margin-bottom: 24px; }
+th { color: #999; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; font-weight: 600; }
+td { color: #e6e6e6; }
+.pill.up { border-color: #4d8; color: #8fb; }
+.pill.down { border-color: #d44; color: #f99; }

@@ -9,7 +9,18 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <a href="#main-content" className="sr-only">Skip to main content</a>
+        <header className="site-header">
+          <div className="wrap">
+            <span className="logo">ThesisGuard</span>
+            <span className="status-badge" aria-label="System Status: Online">System Online</span>
+          </div>
+        </header>
+        <main id="main-content" role="main">
+          {children}
+        </main>
+      </body>
     </html>
   );
 }

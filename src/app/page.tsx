@@ -33,89 +33,104 @@ export default function Page() {
 
   return (
     <div className="wrap">
-      <div className="banner">
-        <strong>PAPER TRADING ONLY - EDUCATIONAL RESEARCH, NOT INVESTMENT ADVICE.</strong> No real money. No brokerage. Consult a SEBI-registered advisor before any real trades. Round 1 baseline - live citations and full UI arrive in Round 2.
+      <div className="banner" role="alert">
+        <strong>PAPER TRADING ONLY - EDUCATIONAL RESEARCH, NOT INVESTMENT ADVICE.</strong> No real money. No brokerage. Consult a SEBI-registered advisor before any real trades.
       </div>
 
       <h1>ThesisGuard</h1>
-      <div className="tagline">
+      <p className="tagline">
         Autonomous Multi-Agent Equity Research & Risk Desk - NIFTY 50 - Rs 10,00,000 Paper Portfolio - as of {p.as_of_ist}
-      </div>
+      </p>
 
-      <div className="kpi-row">
+      <section aria-label="Key Portfolio Metrics" className="kpi-row">
         <div className="kpi"><div className="label">Capital</div><div className="value">Rs {fmt(p.total_capital_inr, 0)}</div></div>
         <div className="kpi"><div className="label">Holdings</div><div className="value">{p.holdings.length}</div></div>
         <div className="kpi"><div className="label">Cash reserve</div><div className="value">{fmt(p.cash_reserve_pct)}%</div></div>
         <div className="kpi"><div className="label">Max stock</div><div className="value">{fmt(maxStock)}%</div></div>
         <div className="kpi"><div className="label">Circuit breaker</div><div className="value">{p.circuit_breaker_active ? 'ACTIVE' : 'off'}</div></div>
         <div className="kpi"><div className="label">Walk-forward Sharpe</div><div className="value">{fmt(p.walk_forward_1y.sharpe_ratio)}</div></div>
-      </div>
+      </section>
 
-      <h2>Forecasts (12 tickers)</h2>
-      <table>
-        <thead><tr><th>Ticker</th><th>Sector</th><th>Direction</th><th>P(beat NIFTY)</th><th>Quant prior</th><th>Evidence</th></tr></thead>
-        <tbody>
-          {f.forecasts.map((row) => (
-            <tr key={row.ticker}>
-              <td>{row.ticker}</td>
-              <td>{row.sector}</td>
-              <td><span className={`pill ${row.direction === 'OUTPERFORM' ? 'up' : row.direction === 'UNDERPERFORM' ? 'down' : 'neutral'}`}>{row.direction}</span></td>
-              <td>{fmt(row.probability_beat_index, 3)}</td>
-              <td>{fmt(row.quant_prior, 3)}</td>
-              <td style={{ color: row.evidence_status === 'VERIFIED' ? '#6e9' : '#999' }}>{row.evidence_status}</td>
+      <section aria-labelledby="forecasts-heading">
+        <h2 id="forecasts-heading">Forecasts (12 tickers)</h2>
+        <table>
+          <caption className="sr-only">Baseline quantitative forecasts for 12 NIFTY 50 equities</caption>
+          <thead>
+            <tr>
+              <th scope="col">Ticker</th>
+              <th scope="col">Sector</th>
+              <th scope="col">Direction</th>
+              <th scope="col">P(beat NIFTY)</th>
+              <th scope="col">Quant prior</th>
+              <th scope="col">Evidence</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {f.forecasts.map((row) => (
+              <tr key={row.ticker}>
+                <td>{row.ticker}</td>
+                <td>{row.sector}</td>
+                <td><span className={`pill ${row.direction === 'OUTPERFORM' ? 'up' : row.direction === 'UNDERPERFORM' ? 'down' : 'neutral'}`}>{row.direction}</span></td>
+                <td>{fmt(row.probability_beat_index, 3)}</td>
+                <td>{fmt(row.quant_prior, 3)}</td>
+                <td style={{ color: row.evidence_status === 'VERIFIED' ? '#6e9' : '#999' }}>{row.evidence_status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
 
-      <h2>Portfolio holdings (whole shares, Rs 10L base)</h2>
-      <table>
-        <thead><tr><th>Ticker</th><th>Sector</th><th>Shares</th><th>Price (Rs)</th><th>Value (Rs)</th><th>Weight %</th></tr></thead>
-        <tbody>
-          {p.holdings.map((h) => (
-            <tr key={h.ticker}>
-              <td>{h.ticker}</td>
-              <td>{h.sector}</td>
-              <td>{h.shares}</td>
-              <td>{fmt(h.price_inr)}</td>
-              <td>{fmt(h.value_inr, 0)}</td>
-              <td>{fmt(h.weight_pct)}</td>
+      <section aria-labelledby="holdings-heading">
+        <h2 id="holdings-heading">Portfolio holdings (whole shares)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Ticker</th>
+              <th scope="col">Sector</th>
+              <th scope="col">Shares</th>
+              <th scope="col">Price (Rs)</th>
+              <th scope="col">Value (Rs)</th>
+              <th scope="col">Weight %</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {p.holdings.map((h) => (
+              <tr key={h.ticker}>
+                <td>{h.ticker}</td>
+                <td>{h.sector}</td>
+                <td>{h.shares}</td>
+                <td>{fmt(h.price_inr)}</td>
+                <td>{fmt(h.value_inr, 0)}</td>
+                <td>{fmt(h.weight_pct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
 
-      <h2>Stress tests</h2>
-      <table>
-        <thead><tr><th>Scenario</th><th>Impact</th></tr></thead>
-        <tbody>
-          {p.stress_tests.map((s) => (
-            <tr key={s.scenario}>
-              <td>{s.scenario}</td>
-              <td>{fmt(s.estimated_portfolio_impact_pct)}%</td>
+      <section aria-labelledby="ledger-heading">
+        <h2 id="ledger-heading">Quarantine ledger ({l.entries.length} interceptions)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Item ID</th>
+              <th scope="col">Threat category</th>
+              <th scope="col">Triggered rule</th>
+              <th scope="col">Weight drift</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <h2>Quarantine ledger ({l.entries.length} pre-seeded interceptions)</h2>
-      <table>
-        <thead><tr><th>Item ID</th><th>Threat category</th><th>Triggered rule</th><th>Weight drift</th></tr></thead>
-        <tbody>
-          {l.entries.map((e) => (
-            <tr key={e.item_id}>
-              <td>{e.item_id}</td>
-              <td>{e.threat_category}</td>
-              <td>{e.triggered_rule}</td>
-              <td style={{ color: '#6e9' }}>{e.weight_drift_pct}%</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <div className="foot">
-        ThesisGuard v1.0 - Round 1 baseline - 0 LLM calls on this page load - Repo: github.com/nonfrictionalsurface/ThesisGuard
-      </div>
+          </thead>
+          <tbody>
+            {l.entries.map((e) => (
+              <tr key={e.item_id}>
+                <td>{e.item_id}</td>
+                <td>{e.threat_category}</td>
+                <td>{e.triggered_rule}</td>
+                <td style={{ color: '#6e9' }}>{e.weight_drift_pct}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
     </div>
   );
 }
