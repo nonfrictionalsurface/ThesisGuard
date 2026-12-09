@@ -10,7 +10,8 @@
     "smoke-test": "tsx scripts/smoke-test.ts",
     "diagnose": "tsx scripts/diagnose.ts",
     "build-snapshot": "tsx scripts/build-snapshot.ts",
-    "verify": "tsx scripts/verify.ts"
+    "verify": "tsx scripts/verify.ts",
+    "test": "tsx scripts/test-schemas.ts && tsx scripts/test-sanitizer.ts && tsx scripts/test-verifier.ts && tsx scripts/test-portfolio.ts"
   },
   "dependencies": {
     "next": "^15.2.0",
