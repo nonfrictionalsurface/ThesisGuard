@@ -1,4 +1,5 @@
 import ShockConsole from '../components/ShockConsole';
+import ForecastTable from '../components/ForecastTable';
 export const runtime = 'nodejs';
 
 import fs from 'fs';
@@ -53,33 +54,8 @@ export default function Page() {
         <div className="kpi"><div className="label">Walk-forward Sharpe</div><div className="value">{fmt(p.walk_forward_1y.sharpe_ratio)}</div></div>
       </section>
 
-      <section aria-labelledby="forecasts-heading">
-        <h2 id="forecasts-heading">Forecasts (12 tickers)</h2>
-        <table>
-          <caption className="sr-only">Baseline quantitative forecasts for 12 NIFTY 50 equities</caption>
-          <thead>
-            <tr>
-              <th scope="col">Ticker</th>
-              <th scope="col">Sector</th>
-              <th scope="col">Direction</th>
-              <th scope="col">P(beat NIFTY)</th>
-              <th scope="col">Quant prior</th>
-              <th scope="col">Evidence</th>
-            </tr>
-          </thead>
-          <tbody>
-            {f.forecasts.map((row) => (
-              <tr key={row.ticker}>
-                <td>{row.ticker}</td>
-                <td>{row.sector}</td>
-                <td><span className={`pill ${row.direction === 'OUTPERFORM' ? 'up' : row.direction === 'UNDERPERFORM' ? 'down' : 'neutral'}`}>{row.direction}</span></td>
-                <td>{fmt(row.probability_beat_index, 3)}</td>
-                <td>{fmt(row.quant_prior, 3)}</td>
-                <td style={{ color: row.evidence_status === 'VERIFIED' ? '#6e9' : '#999' }}>{row.evidence_status}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <section>
+        <ForecastTable forecasts={f.forecasts as any} />
       </section>
 
       <section aria-labelledby="holdings-heading">
