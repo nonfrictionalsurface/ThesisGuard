@@ -1,5 +1,4 @@
 'use client';
-
 import { useState } from 'react';
 
 export default function SandboxSearch() {
@@ -14,12 +13,10 @@ export default function SandboxSearch() {
     setResult(null);
     try {
       const res = await fetch('/api/ticker', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ticker: ticker.toUpperCase() })
       });
-      const data = await res.json();
-      setResult(data);
+      setResult(await res.json());
     } catch {
       setResult({ error: 'Network error' });
     } finally {
@@ -28,29 +25,22 @@ export default function SandboxSearch() {
   }
 
   return (
-    <div className="sandbox-box">
-      <form onSubmit={handleSearch} style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
-        <input
-          type="text"
-          value={ticker}
-          onChange={(e) => setTicker(e.target.value)}
-          placeholder="e.g. WIPRO.NS"
-          className="sandbox-input"
-        />
-        <button type="submit" className="run-btn" disabled={loading}>
-          {loading ? '...' : 'Analyze'}
-        </button>
+    <div className="tg-card">
+      <div className="tg-sample" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between' }}>
+        <span>Ad-Hoc Ticker Sandbox</span>
+        <span>{'^[A-Z0-9&-]{1,20}\\.NS$'}</span>
+      </div>
+      <form onSubmit={handleSearch} style={{ display: 'flex', gap: '8px' }}>
+        <input type="text" value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="e.g. WIPRO.NS" className="tg-input" style={{ flex: 1 }} />
+        <button type="submit" className="tg-btn tg-btn--primary" disabled={loading}>{loading ? '...' : 'Analyse'}</button>
       </form>
-
       {result && (
-        <div className={`result-box ${result.error ? 'quarantine-result' : ''}`}>
-          {result.error ? (
-            <p>{result.error}</p>
-          ) : (
+        <div className="result-box" style={{ marginTop: '16px' }}>
+          {result.error ? <p className="quarantine-result">{result.error}</p> : (
             <div>
               <p><strong>{result.ticker}</strong> — {result.status}</p>
-              <p style={{ color: '#888', fontSize: '11px' }}>{result.message}</p>
-              <p>Prior: {result.quant?.quant_prior} | Prob: {result.probability_beat_index}</p>
+              <p className="tg-hint">{result.message}</p>
+              <p className="tg-num">Prior: {result.quant?.quant_prior} | Prob: {result.probability_beat_index}</p>
             </div>
           )}
         </div>
