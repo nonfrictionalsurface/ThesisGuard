@@ -32,7 +32,7 @@ export default function ForecastTable({ forecasts }: { forecasts: Forecast[] }) 
       </div>
 
       <div className="tg-card" style={{ padding: 0, overflow: 'hidden' }}>
-        <table>
+        <table className="tg-table">
           <thead>
             <tr>
               <th>Ticker</th>
@@ -63,19 +63,21 @@ export default function ForecastTable({ forecasts }: { forecasts: Forecast[] }) 
                   </td>
                 </tr>
                 {drawerLoading && expandedTicker === null && row.ticker === row.ticker && (
-                    <tr><td colSpan={5} className="citation-drawer"><ScanSkeleton lines={2} /></td></tr>
-                  )}
-                  {expandedTicker === row.ticker && row.citations.length > 0 && (
+                  <tr><td colSpan={5}><ScanSkeleton lines={2} /></td></tr>
+                )}
+                {expandedTicker === row.ticker && row.citations.length > 0 && (
                   <tr key={`${row.ticker}-drawer`}>
-                    <td colSpan={5} className="citation-drawer">
-                      <h4>Verified Citations ({row.citations.length})</h4>
-                      {row.citations.map((c, i) => (
-                        <div key={i} className="citation-item">
-                          <a href={c.url} target="_blank" rel="noopener noreferrer">{c.ref_id}</a>
-                          <span className="citation-date">({c.as_of_ist.split('T')[0]})</span>
-                          <blockquote>"{c.quote}"</blockquote>
-                        </div>
-                      ))}
+                    <td colSpan={5} style={{ padding: '0 12px 12px' }}>
+                      <div className="tg-drawer">
+                        <h4 style={{ margin: '0 0 12px', fontSize: '11px', textTransform: 'uppercase', color: 'var(--tg-text-3)' }}>Verified Citations ({row.citations.length})</h4>
+                        {row.citations.map((c, i) => (
+                          <div key={i} style={{ marginBottom: '12px', fontFamily: 'var(--tg-font-mono)' }}>
+                            <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--tg-accent)', fontWeight: 600, textDecoration: 'none' }}>{c.ref_id}</a>
+                            <span style={{ color: 'var(--tg-text-3)', fontSize: '11px', marginLeft: '8px' }}>({c.as_of_ist.split('T')[0]})</span>
+                            <blockquote style={{ margin: '4px 0 0', padding: '0 0 0 12px', borderLeft: '1px solid var(--tg-line-strong)', color: 'var(--tg-signal)', fontSize: '13px' }}>"{c.quote}"</blockquote>
+                          </div>
+                        ))}
+                      </div>
                     </td>
                   </tr>
                 )}

@@ -10,10 +10,8 @@ export default function RefreshButton() {
     const start = Date.now();
     try {
       const res = await fetch('/api/refresh', { method: 'POST' });
-      // Ensure the spinner is visible for at least 1s
       const elapsed = Date.now() - start;
       if (elapsed < 1000) await new Promise(r => setTimeout(r, 1000 - elapsed));
-      
       if (res.ok) window.location.reload();
       else alert('Failed to refresh live data');
     } catch {

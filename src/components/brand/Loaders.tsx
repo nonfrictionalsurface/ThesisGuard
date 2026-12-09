@@ -1,4 +1,4 @@
-export function ShieldLoader({ size = '64px' }: { size?: string }) {
+export function ShieldLoader({ size = '24px' }: { size?: string }) {
   return (
     <span className="tg-shield" data-state="loading" style={{ '--s': size } as any} role="status">
       <svg viewBox="12 6 106 130" aria-hidden="true" focusable="false">
@@ -27,7 +27,7 @@ export function ScanSkeleton({ lines = 3 }: { lines?: number }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '16px 0' }}>
       {Array.from({ length: lines }).map((_, i) => (
-        <div key={i} className={`tg-skel ${i === 0 ? 'tg-skel--title' : i === lines - 1 ? 'tg-skel--short' : ''}`} />
+        <div key={i} className={`tg-skel ${i === 0 ? 'tg-skel--title' : ''}`} />
       ))}
     </div>
   );

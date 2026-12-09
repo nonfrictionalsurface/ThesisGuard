@@ -26,7 +26,7 @@ export default function SandboxSearch() {
 
   return (
     <div className="tg-card">
-      <div className="tg-sample" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between' }}>
+      <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontFamily: 'var(--tg-font-mono)', color: 'var(--tg-text-3)' }}>
         <span>Ad-Hoc Ticker Sandbox</span>
         <span>{'^[A-Z0-9&-]{1,20}\\.NS$'}</span>
       </div>
@@ -35,12 +35,12 @@ export default function SandboxSearch() {
         <button type="submit" className="tg-btn tg-btn--primary" disabled={loading}>{loading ? '...' : 'Analyse'}</button>
       </form>
       {result && (
-        <div className="result-box" style={{ marginTop: '16px' }}>
-          {result.error ? <p className="quarantine-result">{result.error}</p> : (
+        <div className="tg-card" style={{ marginTop: '16px', background: 'var(--tg-bg)' }}>
+          {result.error ? <p style={{ color: 'var(--tg-danger)', margin: 0 }}>{result.error}</p> : (
             <div>
-              <p><strong>{result.ticker}</strong> — {result.status}</p>
-              <p className="tg-hint">{result.message}</p>
-              <p className="tg-num">Prior: {result.quant?.quant_prior} | Prob: {result.probability_beat_index}</p>
+              <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{result.ticker} — {result.status}</p>
+              <p className="tg-hint" style={{ marginBottom: '8px' }}>{result.message}</p>
+              <p className="tg-num" style={{ margin: 0 }}>Prior: {result.quant?.quant_prior} | Prob: {result.probability_beat_index}</p>
             </div>
           )}
         </div>

@@ -6,10 +6,8 @@ export default function LogoReveal() {
   const [show, setShow] = useState(true);
 
   useEffect(() => {
-    // Start the fade out at 3.2s
     const timer = setTimeout(() => {
       setPhase('leave');
-      // Unmount entirely after the CSS transition (320ms) completes
       setTimeout(() => setShow(false), 350);
     }, 3200);
     return () => clearTimeout(timer);

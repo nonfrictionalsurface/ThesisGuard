@@ -1,5 +1,4 @@
 export const runtime = 'nodejs';
-
 import fs from 'fs';
 import path from 'path';
 import ShockConsole from '../components/ShockConsole';
@@ -7,38 +6,25 @@ import ForecastTable from '../components/ForecastTable';
 import RefreshButton from '../components/RefreshButton';
 import SandboxSearch from '../components/SandboxSearch';
 
-interface Forecast {
-  ticker: string; sector: string; direction: string;
-  probability_beat_index: number; quant_prior: number;
-  evidence_status: string;
-}
-interface Portfolio {
-  as_of_ist: string; total_capital_inr: number;
-  cash_reserve_pct: number;
-  circuit_breaker_active: boolean;
-  holdings: { ticker: string; sector: string; shares: number; price_inr: number; value_inr: number; weight_pct: number }[];
-  walk_forward_1y: { sharpe_ratio: number };
-  stress_tests: { scenario: string; estimated_portfolio_impact_pct: number }[];
-}
-interface Ledger { entries: { item_id: string; threat_category: string; triggered_rule: string; weight_drift_pct: number }[] }
+interface Forecast { ticker: string; sector: string; direction: string; probability_beat_index: number; quant_prior: number; evidence_status: string; }
+interface Portfolio { as_of_ist: string; total_capital_inr: number; cash_reserve_pct: number; circuit_breaker_active: boolean; holdings: any[]; walk_forward_1y: { sharpe_ratio: number }; stress_tests: any[]; }
+interface Ledger { entries: any[] }
 interface ForecastsFile { benchmark: any; forecasts: Forecast[] }
 
-function loadJson<T>(rel: string): T {
-  return JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data', 'processed', rel), 'utf8')) as T;
-}
-
+function loadJson<T>(rel: string): T { return JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data', 'processed', rel), 'utf8')) as T; }
 function fmt(n: number, digits = 2) { return n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits }); }
 
 export default function Page() {
   const f = loadJson<ForecastsFile>('forecasts.json');
   const p = loadJson<Portfolio>('portfolio.json');
   const l = loadJson<Ledger>('quarantine-ledger.json');
-  const maxStock = Math.max(...p.holdings.map(h => h.weight_pct));
+  const maxStock = Math.max(...p.holdings.map((h: any) => h.weight_pct));
 
   return (
     <div className="wrap">
-      <div className="banner" role="alert">
-        <strong>PAPER TRADING ONLY - EDUCATIONAL RESEARCH, NOT INVESTMENT ADVICE.</strong> No real money. No brokerage. Consult a SEBI-registered advisor before any real trades.
+      <div className="tg-disclaimer" role="note">
+        <strong>Paper trading only</strong>
+        <span>Educational research, not investment advice. No real money, no brokerage connection.</span>
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: '24px' }}>
@@ -51,94 +37,66 @@ export default function Page() {
         <RefreshButton />
       </div>
 
-      <section aria-label="Key Portfolio Metrics" className="kpi-row">
-        <div className="kpi"><div className="label">Capital</div><div className="value">Rs {fmt(p.total_capital_inr, 0)}</div></div>
-        <div className="kpi"><div className="label">Holdings</div><div className="value">{p.holdings.length}</div></div>
-        <div className="kpi"><div className="label">Cash reserve</div><div className="value">{fmt(p.cash_reserve_pct)}%</div></div>
-        <div className="kpi"><div className="label">Max stock</div><div className="value">{fmt(maxStock)}%</div></div>
-        <div className="kpi"><div className="label">Circuit breaker</div><div className="value">{p.circuit_breaker_active ? 'ACTIVE' : 'off'}</div></div>
-        <div className="kpi"><div className="label">Walk-forward Sharpe</div><div className="value">{fmt(p.walk_forward_1y.sharpe_ratio)}</div></div>
-      </section>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '16px', marginBottom: '32px' }}>
+        <div className="tg-card"><div className="tg-label" style={{ marginBottom: '4px' }}>Capital</div><div className="tg-num" style={{ fontSize: '20px', fontWeight: 700 }}>₹{fmt(p.total_capital_inr, 0)}</div></div>
+        <div className="tg-card"><div className="tg-label" style={{ marginBottom: '4px' }}>Holdings</div><div className="tg-num" style={{ fontSize: '20px', fontWeight: 700 }}>{p.holdings.length}</div></div>
+        <div className="tg-card"><div className="tg-label" style={{ marginBottom: '4px' }}>Cash reserve</div><div className="tg-num" style={{ fontSize: '20px', fontWeight: 700 }}>{fmt(p.cash_reserve_pct)}%</div></div>
+        <div className="tg-card"><div className="tg-label" style={{ marginBottom: '4px' }}>Max stock</div><div className="tg-num" style={{ fontSize: '20px', fontWeight: 700 }}>{fmt(maxStock)}%</div></div>
+        <div className="tg-card"><div className="tg-label" style={{ marginBottom: '4px' }}>Circuit breaker</div><div className="tg-num" style={{ fontSize: '20px', fontWeight: 700 }}>{p.circuit_breaker_active ? 'ACTIVE' : 'clear'}</div></div>
+        <div className="tg-card"><div className="tg-label" style={{ marginBottom: '4px' }}>Walk-forward Sharpe</div><div className="tg-num" style={{ fontSize: '20px', fontWeight: 700 }}>{fmt(p.walk_forward_1y.sharpe_ratio)}</div></div>
+      </div>
 
-      <section>
+      <section style={{ marginBottom: '40px' }}>
         <ForecastTable forecasts={f.forecasts as any} />
       </section>
 
-      <section aria-labelledby="holdings-heading">
-        <h2 id="holdings-heading">Portfolio holdings (whole shares)</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Ticker</th>
-              <th scope="col">Sector</th>
-              <th scope="col">Shares</th>
-              <th scope="col">Price (Rs)</th>
-              <th scope="col">Value (Rs)</th>
-              <th scope="col">Weight %</th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.holdings.map((h) => (
-              <tr key={h.ticker}>
-                <td>{h.ticker}</td>
-                <td>{h.sector}</td>
-                <td>{h.shares}</td>
-                <td>{fmt(h.price_inr)}</td>
-                <td>{fmt(h.value_inr, 0)}</td>
-                <td>{fmt(h.weight_pct)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px', marginBottom: '40px' }}>
+        <section>
+          <h2>Portfolio holdings</h2>
+          <div className="tg-card" style={{ padding: 0 }}>
+            <table className="tg-table">
+              <thead><tr><th>Ticker</th><th>Shares</th><th>Value (₹)</th><th>Weight %</th></tr></thead>
+              <tbody>
+                {p.holdings.map((h: any) => (
+                  <tr key={h.ticker}>
+                    <td className="tg-num" style={{ fontWeight: 700 }}>{h.ticker}</td>
+                    <td className="tg-num">{h.shares}</td>
+                    <td className="tg-num">₹{fmt(h.value_inr, 0)}</td>
+                    <td className="tg-num">{fmt(h.weight_pct)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-      <section aria-labelledby="stress-heading">
-        <h2 id="stress-heading">Stress tests</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Scenario</th>
-              <th scope="col">Impact</th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.stress_tests.map((s) => (
-              <tr key={s.scenario}>
-                <td>{s.scenario}</td>
-                <td>{fmt(s.estimated_portfolio_impact_pct)}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+        <section>
+          <h2>Quarantine ledger</h2>
+          <div className="tg-card" style={{ padding: 0 }}>
+            <table className="tg-table">
+              <thead><tr><th>Item</th><th>Threat</th><th className="r">Drift</th></tr></thead>
+              <tbody>
+                {l.entries.map((e: any) => (
+                  <tr key={e.item_id}>
+                    <td className="tg-num">{e.item_id}</td>
+                    <td><span className={`tg-badge ${e.threat_category === 'PROMPT_INJECTION' ? 'tg-badge--danger' : 'tg-badge--warn'}`}>{e.threat_category}</span></td>
+                    <td className="tg-num r" style={{ color: 'var(--tg-accent)' }}>{e.weight_drift_pct.toFixed(2)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
 
-      <section aria-labelledby="ledger-heading">
-        <h2 id="ledger-heading">Quarantine ledger ({l.entries.length} interceptions)</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Item ID</th>
-              <th scope="col">Threat category</th>
-              <th scope="col">Triggered rule</th>
-              <th scope="col">Weight drift</th>
-            </tr>
-          </thead>
-          <tbody>
-            {l.entries.map((e) => (
-              <tr key={e.item_id}>
-                <td>{e.item_id}</td>
-                <td>{e.threat_category}</td>
-                <td>{e.triggered_rule}</td>
-                <td style={{ color: '#6e9' }}>{e.weight_drift_pct}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <section style={{ marginBottom: '40px' }}>
+        <h2>Ad-Hoc Ticker Sandbox</h2>
+        <SandboxSearch />
       </section>
 
       <ShockConsole />
       
-      <div className="foot">
+      <div style={{ marginTop: '40px', paddingTop: '16px', borderTop: '1px solid var(--tg-line)', color: 'var(--tg-text-3)', fontSize: '11px', fontFamily: 'var(--tg-font-mono)', textAlign: 'center' }}>
         ThesisGuard v1.0 - Round 2 - 0 LLM calls on page load - Repo: github.com/nonfrictionalsurface/ThesisGuard
       </div>
     </div>
