@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 140" role="img" aria-label="ThesisGuard. Intelligence you can verify.">
+  <defs>
+    <linearGradient id="tg-grad-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#16A37D"/>
+      <stop offset="100%" stop-color="#0E7C61"/>
+    </linearGradient>
+  </defs>
+  <path d="M65 12 L112 29 V64 C112 94 91 116 65 130 C39 116 18 94 18 64 V29 Z" fill="none" stroke="url(#tg-grad-light)" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M39 59 L52 48 L64 57 L85 36" fill="none" stroke="#3A4A46" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M39 76 L57 92 L90 56" fill="none" stroke="#16A37D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="137" y="76" font-family="Inter, Arial, sans-serif" font-size="43" font-weight="700" letter-spacing="-2"><tspan fill="#0B1210">Thesis</tspan><tspan fill="#0F8F6C">Guard</tspan></text>
+  <text x="140" y="101" font-family="Arial, sans-serif" font-size="11" letter-spacing="3.5" fill="#5B6B67">INTELLIGENCE YOU CAN VERIFY</text>
+</svg>
