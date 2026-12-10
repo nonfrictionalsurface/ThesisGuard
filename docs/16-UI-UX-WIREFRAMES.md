@@ -38,9 +38,11 @@ The application is structured as **5 dedicated Next.js 15 App Router pages** wra
 ### Route 1: Research Desk (`/`)
 *   **KPI Strip:** 6 compact summary cards — Capital (`₹10,00,000`), Holdings (`12`), Cash Reserve (`41.99%`, breaker active `5–50%`), Max Stock (`6.80%` vs. `12%` cap), Circuit Breaker (`ACTIVE`), and 1Y Walk-Forward Sharpe (`-0.95`).
 *   **Reading Mode & Audio Controls:** Toggle between **Analyst View** and **First-Time Investor Mode**, plus a zero-cost browser Web Speech API **"Read aloud"** (`en-IN`) button.
+*   **Conviction Calibration Spectrum (`TelemetryCharts mode="calibration"`):** Interactive `[0.05 – 0.95]` spectrum plotting `VERIFIED TIER-1` stocks (`RELIANCE.NS`, `TCS.NS`) alongside unindexed tickers inside the `0.45–0.55` amber base-rate abstention band with clickable ticker chips.
 *   **Interactive Forecast Card & Citation Drawer:** Selecting any ticker in the 12-stock watchlist updates the Forecast Card with probability literacy callouts, `"What Could Go Wrong"` downside risks, and clickable `T1` citation chips that fetch and hydrate verbatim passages via `GET /api/chunks/[ticker]`.
 
 ### Route 2: Paper Portfolio (`/portfolio`)
+*   **Risk & Cap Telemetry (`TelemetryCharts mode="risk"`):** Interactive drawdown and stress-test threshold bars (`1Y walk-forward MDD`, `RBI +100 bps`, `Top sector -15%`) measured against the `-10.0%` circuit breaker line, paired with `25%` sector exposure bars and the `41.99%` defensive cash gauge.
 *   **Holdings Table:** Whole-share integer quantities, live/last-close prices, rupee valuations, and portfolio weights (`<= 12%` stock cap, `<= 25%` sector cap).
 *   **Risk & Stress Panel:** Visual cash-reserve band gauge (`5–35%` normal / `5–50%` breaker), 1Y walk-forward metrics, deterministic stress tests (`+100 bps` RBI hike, `-15%` top-sector crash), and the reconciled **Paper Trade Log**.
 
@@ -64,11 +66,13 @@ flowchart TD
         subgraph R1["/ — Research Desk"]
             KPI["KPI Strip: Rs 10,00,000 | Cash 41.99% (Breaker) | Sharpe -0.95"]
             MODE["Analyst / First-Time Investor Toggle + Read Aloud (en-IN)"]
+            SPEC["Conviction & Abstention Spectrum (0.05 - 0.95)"]
             CARD["Forecast Card + Clickable T1 Citation Drawer (/api/chunks/[ticker])"]
             TABLE["12-Stock Watchlist Table"]
         end
 
         subgraph R2["/portfolio — Paper Portfolio"]
+            RCHARTS["Drawdown vs -10% Breaker + 25% Sector Cap Bars"]
             HOLD["Whole-Share Holdings + Sector Caps + Stress Tests + Trade Log"]
         end
 
