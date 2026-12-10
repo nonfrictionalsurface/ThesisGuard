@@ -538,26 +538,37 @@ export function buildPortfolio(input: PortfolioInput): Portfolio {
   const stress1 = runStressTests(pass1.holdings);
   const walk1 = computeWalkForward(pass1.holdings, input.historicalDailyReturns);
 
+  const inheritedBreaker =
+    input.mode === 'rebalance' &&
+    !input.historicalDailyReturns &&
+    Boolean(input.previousPortfolio?.circuit_breaker_active);
+
   const breakerNeeded =
     stress1.some((s) => s.circuit_breaker_triggered) ||
-    walk1.max_drawdown_pct <= CONSTANTS.DRAWDOWN_CIRCUIT_BREAKER_PCT;
+    walk1.max_drawdown_pct <= CONSTANTS.DRAWDOWN_CIRCUIT_BREAKER_PCT ||
+    inheritedBreaker;
+
+  const resolveWalk = (computed: WalkForwardResult): WalkForwardResult =>
+    input.historicalDailyReturns || !input.previousPortfolio
+      ? computed
+      : input.previousPortfolio.walk_forward_1y;
 
   let finalInner = pass1;
   let finalStress = stress1;
-  let finalWalk = walk1;
+  let finalWalk = resolveWalk(walk1);
   let breakerActive = false;
 
   if (breakerNeeded) {
     finalInner = buildInner(input, true);
     finalStress = runStressTests(finalInner.holdings);
-    finalWalk = computeWalkForward(finalInner.holdings, input.historicalDailyReturns);
+    finalWalk = resolveWalk(computeWalkForward(finalInner.holdings, input.historicalDailyReturns));
     breakerActive = true;
   }
 
   if (input.mode === 'rebalance' && input.previousPortfolio) {
     const banded = applyNoTradeBand(finalInner, input.previousPortfolio, breakerActive);
     const bandedStress = runStressTests(banded.holdings);
-    const bandedWalk = computeWalkForward(banded.holdings, input.historicalDailyReturns);
+    const bandedWalk = resolveWalk(computeWalkForward(banded.holdings, input.historicalDailyReturns));
     const triggersNewBreaker =
       !breakerActive &&
       (bandedStress.some((s) => s.circuit_breaker_triggered) ||

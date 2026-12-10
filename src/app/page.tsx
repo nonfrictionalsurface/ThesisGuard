@@ -25,7 +25,7 @@ export default function HomePage() {
         <Link href="/portfolio" className="tg-kpi tg-kpi--link">
           <span className="tg-label">Cash reserve</span>
           <span className="tg-kpi__val">{portfolio.cash_reserve_pct.toFixed(2)}%</span>
-          <span className="tg-kpi__sub">5–35% normal · {formatINR(portfolio.cash_reserve_inr)}</span>
+          <span className="tg-kpi__sub">{portfolio.circuit_breaker_active ? 'Breaker active (5–50%)' : '5–35% normal'} · {formatINR(portfolio.cash_reserve_inr)}</span>
         </Link>
 
         <Link href="/portfolio" className="tg-kpi tg-kpi--link">

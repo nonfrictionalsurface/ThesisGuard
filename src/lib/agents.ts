@@ -275,7 +275,8 @@ async function runJudge(
   bearReasoning: string,
   auditorReasoning: string,
   quantPrior: number,
-  mode: NimMode
+  mode: NimMode,
+  liveShock?: { baselineProbability: number; eventQuote: string }
 ): Promise<JudgeResult> {
   const telemetry = emptyTelemetry();
   const isOffline = mode === 'offline';
@@ -290,16 +291,23 @@ async function runJudge(
   const messages = [
     {
       role: 'system' as const,
-      content:
-        'You are the Chief Judge. You do NOT do arithmetic.\n' +
-        'You emit qualitative_delta in [-0.20, +0.20] which the system applies to deterministic quant_prior.\n' +
-        'Weigh Bull vs Bear vs Auditor evidence. Preserve genuine conflicts.\n' +
-        'plain_language_summary must be jargon-free for first-time retail investor.\n' +
-        'NEVER emit advisory phrases.\n\n' + outputSpec,
+      content: liveShock
+        ? 'You are the Chief Judge evaluating a NEW breaking event. You do NOT do arithmetic.\n' +
+          'Prior filings and quant_prior are ALREADY priced into baseline_probability=' + liveShock.baselineProbability + '.\n' +
+          'Emit qualitative_delta in [-0.15, +0.15] for ONLY the incremental shift caused by the BREAKING EVENT relative to baseline_probability.\n' +
+          'Do NOT re-count older quarterly filings. Adverse news (margin decline, cost pressure, guidance cut, penalty) MUST get a negative delta (< 0). Favorable news MUST get a positive delta (> 0).\n' +
+          'plain_language_summary must be jargon-free for first-time retail investor.\n' +
+          'NEVER emit advisory phrases.\n\n' + outputSpec
+        : 'You are the Chief Judge. You do NOT do arithmetic.\n' +
+          'You emit qualitative_delta in [-0.20, +0.20] which the system applies to deterministic quant_prior.\n' +
+          'Weigh Bull vs Bear vs Auditor evidence. Preserve genuine conflicts.\n' +
+          'plain_language_summary must be jargon-free for first-time retail investor.\n' +
+          'NEVER emit advisory phrases.\n\n' + outputSpec,
     },
     {
       role: 'user' as const,
       content:
+        (liveShock ? 'BREAKING EVENT (score incremental delta vs baseline_probability=' + liveShock.baselineProbability + '):\n"' + liveShock.eventQuote + '"\n\n' : '') +
         'QUANT (quant_prior=' + quantPrior + '):\n' + quantBlock + '\n\n' +
         'EVIDENCE:\n' + (chunksBlock || '(none)') + '\n\n' +
         'BULL claims:\n' + claimText(bullClaims) + '\nBULL reasoning: ' + bullReasoning.slice(0, 300) + '\n\n' +
@@ -335,6 +343,7 @@ export interface DebateInput {
   social_noise_flag?: SocialNoiseFlag;
   baseline_probability?: number;
   baseline_verified?: boolean;
+  breaking_event?: string;
 }
 
 export interface DebateOutput {
@@ -424,7 +433,10 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     bearR1.brief?.reasoning ?? '',
     auditorR1.brief?.reasoning ?? '',
     input.quant.quant_prior,
-    input.mode
+    input.mode,
+    input.mode === 'live' && input.baseline_verified === true && typeof input.baseline_probability === 'number' && input.breaking_event
+      ? { baselineProbability: input.baseline_probability, eventQuote: input.breaking_event }
+      : undefined
   );
   for (const m of judgeRun.telemetry.models_invoked) telemetry.models_invoked.push(m);
   telemetry.api_calls += judgeRun.telemetry.api_calls;
@@ -678,8 +690,8 @@ export interface SingleStockShockInput {
 }
 
 export async function runSingleStockShock(input: SingleStockShockInput): Promise<DebateOutput> {
-  const mergedChunks = new Map(input.base_chunks);
-  mergedChunks.set(input.injected_chunk.chunk_id, input.injected_chunk);
+  const mergedChunks = new Map<string, Chunk>([[input.injected_chunk.chunk_id, input.injected_chunk]]);
+  for (const [k, v] of input.base_chunks) mergedChunks.set(k, v);
   return runDebate({
     ticker: input.ticker,
     chunks: mergedChunks,
@@ -690,6 +702,7 @@ export async function runSingleStockShock(input: SingleStockShockInput): Promise
     social_noise_flag: input.social_noise_flag,
     baseline_probability: input.baseline_probability,
     baseline_verified: input.baseline_verified,
+    breaking_event: input.injected_chunk.quote,
   });
 }
 

@@ -82,20 +82,21 @@ Visit the **Live URL** and scroll to the **Live Market Shock Engine** at the bot
 
 ## Baseline Summary
 
-Generated from real live market data via `scripts/build-snapshot.ts`:
+Generated from live NSE market data via `npm run build-snapshot` (2026-12-10T14:01:04+05:30):
 
 | Metric | Value |
 |---|---|
 | Watchlist coverage | 12/12 tickers + ^NSEI benchmark |
 | Portfolio capital | ₹10,00,000 |
-| Max single stock | 8.66% (cap 12%) |
-| Max single sector | 23.29% (cap 25%) |
-| Cash reserve | 26.68% (band 5-35%) |
-| Evidence status | 2 `VERIFIED` (RELIANCE, TCS), 10 `INSUFFICIENT_VERIFIED_EVIDENCE` |
-| Quarantine ledger | 3 seeded entries, all weight_drift_pct = 0 |
+| Max single stock | 6.80% (cap 12%) |
+| Max single sector | 19.27% (cap 25%) |
+| Cash reserve | 41.99% (band 5-50%, circuit breaker active) |
+| Circuit breaker (-10% MDD) | ACTIVE |
+| 1Y walk-forward Sharpe / Vol / MDD | -0.95 / 7.44% / -11.20% |
+| Evidence status | 2 `VERIFIED` (RELIANCE, TCS; 6 citations), 10 `INSUFFICIENT_VERIFIED_EVIDENCE` |
+| Quarantine ledger | 3 seeded entries, all `weight_drift_pct = 0` |
 
-*Note: The 10 tickers marked `INSUFFICIENT` are behaving exactly as intended. Because they lack deep Tier-1 filing chunks in this baseline, the system honestly pulls their probability to the base rate (0.45 - 0.55) rather than hallucinating a thesis.*
-
+*Tickers without indexed Tier-1 filing excerpts are honestly labelled `INSUFFICIENT_VERIFIED_EVIDENCE` and pulled into the 0.45-0.55 base-rate band rather than generating uncited claims.*
 ---
 
 ## AI Model and Data Disclosures
