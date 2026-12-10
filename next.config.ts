@@ -2,7 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
-    '/api/**/*': ['./data/processed/**/*'],
+    '/**/*': ['./data/processed/**/*'],
   },
 };
 

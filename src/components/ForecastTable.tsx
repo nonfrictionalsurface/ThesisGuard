@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ScanSkeleton } from './brand/Loaders';
 import { formatISTString } from '@/lib/format';
 import type { Chunk, Forecast } from '@/lib/schemas';
@@ -23,6 +23,7 @@ export default function ForecastTable({
   const [chunkCache, setChunkCache] = useState<Record<string, Chunk[]>>({});
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const cardRef = useRef<HTMLElement | null>(null);
 
   const selected = forecasts.find((f) => f.ticker === selectedTicker) ?? forecasts[0];
 
@@ -33,6 +34,13 @@ export default function ForecastTable({
       setSpeaking(false);
     }
   }, [selectedTicker]);
+
+  function handleSelectTicker(ticker: string) {
+    setSelectedTicker(ticker);
+    if (typeof window !== 'undefined' && window.innerWidth <= 980) {
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
 
   async function openCitation(refId: string) {
     if (!selected) return;
@@ -46,7 +54,7 @@ export default function ForecastTable({
       setDrawerLoading(true);
       const start = Date.now();
       try {
-        const res = await fetch(`/api/chunks/${encodeURIComponent(selected.ticker)}`);
+        const res = await fetch('/api/chunks/' + encodeURIComponent(selected.ticker));
         if (res.ok) {
           const data = await res.json();
           const elapsed = Date.now() - start;
@@ -68,7 +76,16 @@ export default function ForecastTable({
     }
     const pct = Math.round(selected.probability_beat_index * 100);
     const trail = 100 - pct;
-    const text = `${selected.ticker}. ${pct} percent probability of beating the Nifty 50 in 4 weeks, which also means a ${trail} percent chance it does not. ${selected.plain_language_summary} What could go wrong: ${selected.downside_risk}`;
+    const text =
+      selected.ticker +
+      '. ' +
+      pct +
+      ' percent probability of beating the Nifty 50 in 4 weeks, which also means a ' +
+      trail +
+      ' percent chance it does not. ' +
+      selected.plain_language_summary +
+      ' What could go wrong: ' +
+      selected.downside_risk;
     const utt = new SpeechSynthesisUtterance(text);
     utt.lang = 'en-IN';
     utt.rate = 0.98;
@@ -84,7 +101,8 @@ export default function ForecastTable({
   const pct = Math.round(selected.probability_beat_index * 100);
   const trailPct = 100 - pct;
   const priorPct = Math.round(selected.quant_prior * 100);
-  const deltaStr = `${selected.qualitative_delta >= 0 ? '+' : ''}${selected.qualitative_delta.toFixed(2)}`;
+  const deltaStr =
+    (selected.qualitative_delta >= 0 ? '+' : '') + selected.qualitative_delta.toFixed(2);
   const isVerified = selected.evidence_status === 'VERIFIED';
 
   const activeCitation = selected.citations.find((c) => c.ref_id === activeRefId);
@@ -120,10 +138,14 @@ export default function ForecastTable({
       </div>
 
       <div className="tg-grid-desk">
-        {/* Featured Brand-Kit Forecast Card */}
-        <article className="tg-card tg-stack" aria-label={`Forecast details for ${selected.ticker}`}>
+        <article
+          ref={cardRef}
+          className="tg-card tg-stack"
+          style={{ scrollMarginTop: '16px' }}
+          aria-label={'Forecast details for ' + selected.ticker}
+        >
           <div className="tg-between">
-            <span className={`tg-badge ${isVerified ? 'tg-badge--live' : 'tg-badge--warn'}`}>
+            <span className={'tg-badge ' + (isVerified ? 'tg-badge--live' : 'tg-badge--warn')}>
               {isVerified ? 'Verified evidence' : 'Limited evidence · base-rate pull'}
             </span>
             <button type="button" className="tg-btn tg-btn--sm tg-btn--ghost" onClick={handleVoiceToggle}>
@@ -146,13 +168,14 @@ export default function ForecastTable({
               </div>
             </div>
             <span
-              className={`fc-dir ${
-                selected.direction === 'NEUTRAL'
+              className={
+                'fc-dir ' +
+                (selected.direction === 'NEUTRAL'
                   ? 'fc-dir--neutral'
                   : selected.direction === 'UNDERPERFORM'
                     ? 'fc-dir--under'
-                    : ''
-              }`}
+                    : '')
+              }
             >
               {selected.direction}
             </span>
@@ -166,13 +189,13 @@ export default function ForecastTable({
           <div
             className="tg-meter"
             role="img"
-            aria-label={`${pct} percent probability, quant prior ${priorPct} percent`}
+            aria-label={pct + ' percent probability, quant prior ' + priorPct + ' percent'}
           >
             <div
-              className={`tg-meter__fill ${isVerified ? '' : 'tg-meter__fill--muted'}`}
-              style={{ '--v': `${pct}%` } as CSSProperties}
+              className={'tg-meter__fill ' + (isVerified ? '' : 'tg-meter__fill--muted')}
+              style={{ '--v': pct + '%' } as CSSProperties}
             />
-            <div className="tg-meter__mark" style={{ '--at': `${priorPct}%` } as CSSProperties} />
+            <div className="tg-meter__mark" style={{ '--at': priorPct + '%' } as CSSProperties} />
           </div>
 
           <div className="fc-legend">
@@ -267,16 +290,15 @@ export default function ForecastTable({
           </div>
         </article>
 
-        {/* Full 12-Stock Watchlist Table */}
         <div className="tg-card" style={{ padding: 0, overflow: 'hidden' }}>
           <div className="tg-scroll">
             <table className="tg-table">
               <thead>
                 <tr>
                   <th>Ticker</th>
-                  <th>Sector</th>
+                  <th className="tg-hide-sm">Sector</th>
                   <th className="r">P(beat)</th>
-                  <th className="r">Prior</th>
+                  <th className="r tg-hide-sm">Prior</th>
                   <th>Evidence</th>
                   <th className="r">Cites</th>
                 </tr>
@@ -288,32 +310,37 @@ export default function ForecastTable({
                   return (
                     <tr
                       key={row.ticker}
-                      className={`is-selectable ${isSel ? 'is-selected' : ''}`}
-                      onClick={() => setSelectedTicker(row.ticker)}
+                      className={'is-selectable ' + (isSel ? 'is-selected' : '')}
+                      onClick={() => handleSelectTicker(row.ticker)}
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          setSelectedTicker(row.ticker);
+                          handleSelectTicker(row.ticker);
                         }
                       }}
                     >
                       <td className="tg-num" style={{ fontWeight: 700 }}>
                         {row.ticker}
                       </td>
-                      <td style={{ color: 'var(--tg-text-2)' }}>{row.sector}</td>
+                      <td className="tg-hide-sm" style={{ color: 'var(--tg-text-2)' }}>
+                        {row.sector}
+                      </td>
                       <td className="tg-num r" style={{ fontWeight: 600 }}>
                         {Math.round(row.probability_beat_index * 100)}%
                       </td>
-                      <td className="tg-num r" style={{ color: 'var(--tg-text-2)' }}>
+                      <td className="tg-num r tg-hide-sm" style={{ color: 'var(--tg-text-2)' }}>
                         {Math.round(row.quant_prior * 100)}%
                       </td>
                       <td>
-                        <span className={`tg-badge ${rowVerified ? 'tg-badge--live' : 'tg-badge--warn'}`}>
+                        <span className={'tg-badge ' + (rowVerified ? 'tg-badge--live' : 'tg-badge--warn')}>
                           {rowVerified ? 'Verified' : 'Base-rate'}
                         </span>
                       </td>
-                      <td className="tg-num r" style={{ color: row.citations.length > 0 ? 'var(--tg-accent)' : 'var(--tg-text-3)' }}>
+                      <td
+                        className="tg-num r"
+                        style={{ color: row.citations.length > 0 ? 'var(--tg-accent)' : 'var(--tg-text-3)' }}
+                      >
                         {row.citations.length}
                       </td>
                     </tr>

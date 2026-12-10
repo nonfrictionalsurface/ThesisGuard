@@ -392,3 +392,95 @@ textarea.tg-input { padding: 12px; resize: vertical; line-height: 1.55; }
   .tg-signal circle { opacity: 1; }
   .tg-shield[data-state="success"] .sh-done, .tg-shield[data-state="success"] .sh-check, .tg-shield[data-state="error"] .sh-done { stroke-dashoffset: 0; opacity: 1; }
 }
+/* ---------- multi-page nav active state & KPI links ---------- */
+.tg-topbar__nav a { position: relative; padding: 6px 2px; }
+.tg-topbar__nav a[aria-current="page"] { color: var(--tg-text); font-weight: 600; }
+.tg-topbar__nav a[aria-current="page"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -2px;
+  height: 2px; border-radius: 2px; background: var(--tg-accent);
+}
+.tg-kpi--link { text-decoration: none; color: inherit; transition: border-color var(--tg-t-fast) var(--tg-ease), background var(--tg-t-fast) var(--tg-ease); }
+.tg-kpi--link:hover { border-color: var(--tg-line-strong); background: var(--tg-surface-2); }
+
+/* ==========================================================================
+   MOBILE RESPONSIVE POLISH (<= 900px / <= 640px / <= 480px)
+   ========================================================================== */
+html, body { overflow-x: clip; }
+.tg-wrap > *, .tg-section, .tg-grid-2 > *, .tg-grid-desk > *, .tg-kpi { min-width: 0; }
+.tg-scroll { -webkit-overflow-scrolling: touch; }
+.tg-disclaimer__stamp { margin-left: auto; color: var(--tg-text-3); font-size: 12px; }
+.tg-footer__meta { font-size: 12px; color: var(--tg-text-3); font-family: var(--tg-font-mono); }
+
+@media (max-width: 900px) {
+  .tg-topbar { position: static; backdrop-filter: none; background: var(--tg-surface); }
+  .tg-topbar__inner { padding: 12px 16px 0; gap: 10px 12px; }
+  .tg-topbar__brand { width: 146px; order: 1; }
+  .tg-topbar__actions { order: 2; width: 100%; justify-content: space-between; gap: 8px; }
+  .tg-topbar__nav {
+    order: 3;
+    width: calc(100% + 32px);
+    margin: 2px -16px 0;
+    padding: 8px 16px 10px;
+    border-top: 1px solid var(--tg-line);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 18px;
+  }
+  .tg-topbar__nav::-webkit-scrollbar { display: none; }
+  .tg-topbar__nav a { flex: none; white-space: nowrap; font-size: 13.5px; padding: 6px 0; }
+}
+
+@media (max-width: 640px) {
+  .tg-hide-sm { display: none; }
+  .tg-wrap { padding: 14px 14px 48px; gap: 18px; }
+  .tg-card { padding: 14px; border-radius: var(--tg-r-2); }
+
+  /* 2-column compact KPI strip */
+  .tg-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tg-kpi { padding: 12px; gap: 4px; border-radius: var(--tg-r-2); }
+  .tg-kpi__val { font-size: 18px; }
+  .tg-kpi__sub { font-size: 11px; }
+
+  /* Disclaimer & section headers */
+  .tg-disclaimer { padding: 10px 12px; gap: 4px 10px; font-size: 12px; }
+  .tg-disclaimer__stamp { margin-left: 0; width: 100%; font-size: 11px; }
+  .tg-section__head { align-items: stretch; gap: 10px; }
+  .tg-section__title { font-size: 19px; }
+
+  /* Full-width segmented toggles */
+  .tg-seg { width: 100%; max-width: 100%; overflow-x: auto; }
+  .tg-seg button { flex: 1 1 auto; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+
+  /* Forecast card scale */
+  .fc-tick { font-size: 18px; }
+  .fc-p strong { font-size: 34px; }
+  .fc-p span { font-size: 13px; }
+  .fc-legend { gap: 4px 12px; font-size: 11px; }
+  .tg-chip { font-size: 11px; max-width: 100%; overflow-wrap: anywhere; }
+
+  /* Tables & cash band */
+  .tg-table { font-size: 12px; }
+  .tg-table th { padding: 9px 8px; font-size: 10px; }
+  .tg-table td { padding: 10px 8px; }
+  .tg-badge { font-size: 10px; padding: 0 8px; gap: 6px; }
+  .cash-band { font-size: 9px; letter-spacing: 0.02em; }
+  .cash-band span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+
+  /* Shock diffs & trade logs */
+  .diff { font-size: 12px; gap: 4px 8px; padding: 10px 12px; }
+  .diff .old, .diff .new { min-width: 0; overflow-wrap: anywhere; }
+  .trade { flex-direction: column; gap: 4px; font-size: 12px; }
+
+  /* Telemetry bar as clean 2-col grid (no stray wrapped left borders) */
+  .tg-telemetry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 10px 12px; font-size: 11.5px; }
+  .tg-telemetry > span { padding: 0; border-left: 0; }
+  .tg-footer__meta { gap: 6px; font-size: 11px; }
+}
+
+@media (max-width: 480px) {
+  .tg-drawer dl { grid-template-columns: 1fr; gap: 2px; }
+  .tg-drawer dd { margin-bottom: 6px; }
+  .tg-btn--primary { width: 100%; min-height: 44px; }
+}
