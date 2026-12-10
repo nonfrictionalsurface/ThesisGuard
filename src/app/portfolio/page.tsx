@@ -1,11 +1,12 @@
 'use client';
 import PortfolioPanel from '@/components/PortfolioPanel';
+import { TelemetryCharts } from '@/components/TelemetryCharts';
 import { useThesisGuard } from '@/components/AppShell';
 import { formatINR } from '@/lib/format';
 
 export default function PortfolioPage() {
   const { baseline } = useThesisGuard();
-  const { portfolio } = baseline;
+  const { portfolio, forecasts } = baseline;
   const invested = portfolio.total_capital_inr - portfolio.cash_reserve_inr;
 
   return (
@@ -31,9 +32,11 @@ export default function PortfolioPage() {
         <div className="tg-kpi">
           <span className="tg-label">Max drawdown (1Y)</span>
           <span className="tg-kpi__val">{portfolio.walk_forward_1y.max_drawdown_pct.toFixed(2)}%</span>
-          <span className="tg-kpi__sub">Circuit breaker threshold −10.0%</span>
+          <span className="tg-kpi__sub">Circuit breaker threshold &minus;10.0%</span>
         </div>
       </section>
+
+      <TelemetryCharts portfolio={portfolio} forecasts={forecasts} mode="risk" />
 
       <PortfolioPanel portfolio={portfolio} />
     </div>

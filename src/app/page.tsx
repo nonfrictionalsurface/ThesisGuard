@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import ForecastTable from '@/components/ForecastTable';
+import { TelemetryCharts } from '@/components/TelemetryCharts';
 import { useThesisGuard } from '@/components/AppShell';
 import { formatINR, formatShort } from '@/lib/format';
 
@@ -18,20 +19,23 @@ export default function HomePage() {
           <span className="tg-label">Paper portfolio</span>
           <span className="tg-kpi__val">{formatINR(portfolio.total_capital_inr)}</span>
           <span className="tg-kpi__sub">
-            {formatShort(portfolio.total_capital_inr)} · {portfolio.holdings.length} holdings
+            {formatShort(portfolio.total_capital_inr)} &middot; {portfolio.holdings.length} holdings
           </span>
         </Link>
 
         <Link href="/portfolio" className="tg-kpi tg-kpi--link">
           <span className="tg-label">Cash reserve</span>
           <span className="tg-kpi__val">{portfolio.cash_reserve_pct.toFixed(2)}%</span>
-          <span className="tg-kpi__sub">{portfolio.circuit_breaker_active ? 'Breaker active (5–50%)' : '5–35% normal'} · {formatINR(portfolio.cash_reserve_inr)}</span>
+          <span className="tg-kpi__sub">
+            {portfolio.circuit_breaker_active ? 'Breaker active (5\u201350%)' : '5\u201335% normal'} &middot;{' '}
+            {formatINR(portfolio.cash_reserve_inr)}
+          </span>
         </Link>
 
         <Link href="/portfolio" className="tg-kpi tg-kpi--link">
           <span className="tg-label">Max single stock</span>
           <span className="tg-kpi__val">{maxStock.toFixed(2)}%</span>
-          <span className="tg-kpi__sub">Hard cap 12.00% · Sector 25%</span>
+          <span className="tg-kpi__sub">Hard cap 12.00% &middot; Sector 25%</span>
         </Link>
 
         <div className="tg-kpi">
@@ -65,9 +69,11 @@ export default function HomePage() {
           <span className="tg-kpi__val" style={{ color: 'var(--tg-accent)' }}>
             {verifiedCount}/{forecasts.length}
           </span>
-          <span className="tg-kpi__sub">0 uncited claims · {ledgerEntries.length} quarantined</span>
+          <span className="tg-kpi__sub">0 uncited claims &middot; {ledgerEntries.length} quarantined</span>
         </Link>
       </section>
+
+      <TelemetryCharts portfolio={portfolio} forecasts={forecasts} mode="calibration" />
 
       <ForecastTable
         forecasts={forecasts}
