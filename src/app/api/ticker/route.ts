@@ -1,48 +1,64 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TickerRequestSchema } from '@/lib/schemas';
+import { CONSTANTS, TickerRequestSchema } from '@/lib/schemas';
 import { WATCHLIST_TICKERS } from '@/lib/watchlist';
-import { computeQuantTable } from '@/lib/market-data';
-import { computeAllQuantTables } from '@/lib/market-data';
+import { computeSandboxQuant } from '@/lib/market-data';
 import { nowIST } from '@/lib/time';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  const start = Date.now();
   try {
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+
     const parsed = TickerRequestSchema.safeParse(body);
-    
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid ticker format' }, { status: 400 });
     }
 
     const { ticker } = parsed.data;
-    
     if (WATCHLIST_TICKERS.has(ticker)) {
-      return NextResponse.json({ error: 'Ticker is in core watchlist, use baseline' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Core watchlist ticker', details: 'View full verified filings for ' + ticker + ' on the Research Desk.' },
+        { status: 400 }
+      );
     }
 
-    // Fetch benchmark context first
-    const { benchmark } = await computeAllQuantTables();
-    
-    // For the sandbox, we do a simplified quant fetch.
-    const quant = await computeQuantTable(ticker, {
-      return12w_pct: 0,
-      vol_pct: benchmark.volatility_annualized_pct,
-      dailyReturns: []
-    });
+    const quant = await computeSandboxQuant(ticker);
+    const pulledProb = Number(
+      Math.max(CONSTANTS.BASE_RATE_PULL_MIN, Math.min(CONSTANTS.BASE_RATE_PULL_MAX, quant.quant_prior)).toFixed(3)
+    );
 
     return NextResponse.json({
       ticker,
       status: 'INSUFFICIENT_VERIFIED_EVIDENCE',
-      message: 'Limited Filing Passages - Base-Rate Pull Applied',
+      message: 'Limited Filing Passages - Base-Rate Pull Applied (0% portfolio mutation)',
       quant,
-      probability_beat_index: Math.max(0.45, Math.min(0.55, quant.quant_prior)),
-      as_of_ist: nowIST()
+      probability_beat_index: pulledProb,
+      as_of_ist: nowIST(),
+      telemetry: {
+        models_invoked: [],
+        api_calls: 0,
+        latency_ms: Date.now() - start,
+        fallback_triggered: false,
+        data_mode: quant.market_status,
+        estimated_cost_usd: 0,
+      },
     });
-
   } catch (err: any) {
-    return NextResponse.json({ error: 'Sandbox fetch failed', details: err.message }, { status: 500 });
+    const msg = String(err?.message ?? err);
+    if (msg.startsWith('NOT_FOUND:') || msg.toLowerCase().includes('not found') || msg.toLowerCase().includes('no data')) {
+      return NextResponse.json(
+        { error: 'Symbol not found on Yahoo Finance', details: msg.replace(/^NOT_FOUND:/, '') },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json({ error: 'Sandbox fetch failed', details: msg }, { status: 500 });
   }
 }

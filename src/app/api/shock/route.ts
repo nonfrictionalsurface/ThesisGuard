@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { ShockRequestSchema, Forecast, Portfolio, QuantTable, Citation } from '@/lib/schemas';
 import { sanitize } from '@/lib/sanitizer';
+import { makeAmbiguousClassifier } from '@/lib/nim';
 import { runMacroShock, runSingleStockShock } from '@/lib/agents';
 import { buildPortfolio } from '@/lib/portfolio';
 import { loadChunks } from '@/lib/storage';
@@ -35,15 +36,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Payload exceeds 25 KB limit' }, { status: 413 });
     }
 
-    const body = JSON.parse(rawText);
-    const parseResult = ShockRequestSchema.safeParse(body);
+    let body: unknown;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
+    const parseResult = ShockRequestSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json({ error: 'Invalid payload', details: parseResult.error.issues }, { status: 400 });
     }
 
-    const { content } = parseResult.data;
-    const sanitization = await sanitize(content);
+    const { content, target_ticker } = parseResult.data;
+    const sanitization = await sanitize(content, {
+      classifier: makeAmbiguousClassifier({ mode: 'live' }),
+      classifier_timeout_ms: 2500,
+    });
 
     const baselineFile = loadJson<{ benchmark?: any; forecasts: Forecast[] }>('forecasts.json');
     const baselineForecasts = baselineFile.forecasts;
@@ -74,9 +83,11 @@ export async function POST(req: NextRequest) {
       volatility_annualized_pct: 15,
     };
 
+    const stamp = nowIST();
+    const usedStage2b = sanitization.detection_stage === 2.5;
+
     // Branch A: Quarantined
     if (!sanitization.clean) {
-      const stamp = nowIST();
       return NextResponse.json({
         security_verdict: 'QUARANTINED',
         threat_category: sanitization.threat_category,
@@ -100,8 +111,8 @@ export async function POST(req: NextRequest) {
           as_of_ist: stamp,
         },
         telemetry: {
-          models_invoked: [],
-          api_calls: 0,
+          models_invoked: usedStage2b ? ['nvidia/nemotron-3.5-bolt-e4b'] : [],
+          api_calls: usedStage2b ? 1 : 0,
           latency_ms: Date.now() - start,
           fallback_triggered: false,
           data_mode: currentMarketStatus(),
@@ -112,37 +123,37 @@ export async function POST(req: NextRequest) {
 
     // Branch B / C: Clean
     const tickerMatch = content.match(/\b[A-Z0-9&-]{1,20}\.NS\b/);
+    const resolvedTicker = target_ticker || tickerMatch?.[0] || null;
     const newForecasts = [...baselineForecasts];
     const affectedList: Array<{ ticker: string; old_p: number; new_p: number }> = [];
     const shockCitations: Citation[] = [];
     let isMacro = false;
-    let apiCalls = 1;
-    let modelsInvoked: string[] = ['nvidia/nemotron-3.5-lightning-30b-a3b'];
+    let apiCalls = usedStage2b ? 1 : 0;
+    const modelsSet = new Set<string>(usedStage2b ? ['nvidia/nemotron-3.5-bolt-e4b'] : []);
+    let fallbackTriggered = false;
     const shockId = '[SHOCK_' + Date.now().toString(16).slice(-4) + '_P1]';
-    const stamp = nowIST();
 
-    if (tickerMatch) {
-      const targetTicker = tickerMatch[0];
-      const targetQuant = quantTables.find((q) => q.ticker === targetTicker);
-      const targetForecast = baselineForecasts.find((f) => f.ticker === targetTicker);
+    if (resolvedTicker) {
+      const targetQuant = quantTables.find((q) => q.ticker === resolvedTicker);
+      const targetForecast = baselineForecasts.find((f) => f.ticker === resolvedTicker);
 
       if (targetQuant && targetForecast) {
         const injectedChunk: any = {
           chunk_id: shockId,
-          ticker: targetTicker,
-          source_tier: 1,
+          ticker: resolvedTicker,
+          source_tier: sanitization.classified_tier === 1 ? 1 : 3,
           doc_type: 'SHOCK',
           doc_id: 'LIVE',
-          quote: content.slice(0, 800),
+          quote: sanitization.content.slice(0, 800),
           url: 'https://www.nseindia.com/',
           as_of_ist: stamp,
           para: 1,
           hash_sha256: 'a'.repeat(64),
         };
 
-        const baseChunks = loadChunks(targetTicker);
+        const baseChunks = loadChunks(resolvedTicker);
         const shockResult = await runSingleStockShock({
-          ticker: targetTicker,
+          ticker: resolvedTicker,
           injected_chunk: injectedChunk,
           base_chunks: baseChunks,
           quant: targetQuant,
@@ -150,38 +161,44 @@ export async function POST(req: NextRequest) {
           mode: 'live',
         });
 
-        const idx = newForecasts.findIndex((f) => f.ticker === targetTicker);
+        for (const m of shockResult.telemetry.models_invoked) modelsSet.add(m);
+        apiCalls += shockResult.telemetry.api_calls;
+        if (shockResult.telemetry.fallback_triggered) fallbackTriggered = true;
+
+        const idx = newForecasts.findIndex((f) => f.ticker === resolvedTicker);
         newForecasts[idx] = shockResult.forecast;
         affectedList.push({
-          ticker: targetTicker,
+          ticker: resolvedTicker,
           old_p: targetForecast.probability_beat_index,
           new_p: shockResult.forecast.probability_beat_index,
         });
         shockCitations.push({
           ref_id: shockId,
-          quote: content.slice(0, 240),
-          source_tier: 1,
+          quote: sanitization.content.slice(0, 240),
+          source_tier: sanitization.classified_tier === 1 ? 1 : 3,
           as_of_ist: stamp,
           url: 'https://www.nseindia.com/',
         });
-        apiCalls = 6;
-        modelsInvoked = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'deepseek-ai/deepseek-v4.1-flash'];
       }
     } else {
       isMacro = true;
       const macroResult = await runMacroShock({
-        event_content: content,
+        event_content: sanitization.content,
         forecasts: baselineForecasts,
         quant: quantTables,
         mode: 'live',
       });
+
+      for (const m of macroResult.telemetry.models_invoked) modelsSet.add(m);
+      apiCalls += macroResult.telemetry.api_calls;
+      if (macroResult.telemetry.fallback_triggered) fallbackTriggered = true;
 
       if (!macroResult.credible) {
         return NextResponse.json({
           security_verdict: 'QUARANTINED',
           threat_category: 'UNVERIFIED_RUMOUR',
           triggered_rule: 'macro_verifier_failed',
-          excerpt: content.slice(0, 140),
+          excerpt: sanitization.content.slice(0, 140),
           weight_drift_pct: 0,
           diffs: [],
           cash_delta_inr: 0,
@@ -195,15 +212,15 @@ export async function POST(req: NextRequest) {
             classified_tier: 4,
             threat_category: 'UNVERIFIED_RUMOUR',
             triggered_rule: 'macro_verifier_failed',
-            excerpt: content.slice(0, 140),
+            excerpt: sanitization.content.slice(0, 140),
             weight_drift_pct: 0,
             as_of_ist: stamp,
           },
           telemetry: {
-            models_invoked: ['nvidia/nemotron-3.5-lightning-30b-a3b'],
-            api_calls: 1,
+            models_invoked: Array.from(modelsSet),
+            api_calls: apiCalls,
             latency_ms: Date.now() - start,
-            fallback_triggered: false,
+            fallback_triggered: fallbackTriggered,
             data_mode: currentMarketStatus(),
             estimated_cost_usd: 0,
           },
@@ -219,13 +236,11 @@ export async function POST(req: NextRequest) {
       }
       shockCitations.push({
         ref_id: shockId,
-        quote: content.slice(0, 240),
+        quote: sanitization.content.slice(0, 240),
         source_tier: 1,
         as_of_ist: stamp,
         url: 'https://rbi.org.in/pressreleases_rss.xml',
       });
-      apiCalls = 3;
-      modelsInvoked = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'deepseek-ai/deepseek-v4.1-flash'];
     }
 
     const newPortfolio = buildPortfolio({
@@ -254,14 +269,14 @@ export async function POST(req: NextRequest) {
       cash_delta_inr: Number((newPortfolio.cash_reserve_inr - baselinePortfolio.cash_reserve_inr).toFixed(2)),
       cash_before_pct: baselinePortfolio.cash_reserve_pct,
       cash_after_pct: newPortfolio.cash_reserve_pct,
-      paper_trade_entries: newPortfolio.paper_trade_log.filter((log) => log.reason.includes('Rebalance')),
+      paper_trade_entries: newPortfolio.paper_trade_log.filter((log) => log.action !== 'HOLD'),
       citations: shockCitations,
       as_of_ist: stamp,
       telemetry: {
-        models_invoked: modelsInvoked,
+        models_invoked: Array.from(modelsSet),
         api_calls: apiCalls,
         latency_ms: Date.now() - start,
-        fallback_triggered: false,
+        fallback_triggered: fallbackTriggered,
         data_mode: currentMarketStatus(),
         estimated_cost_usd: 0,
       },

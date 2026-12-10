@@ -1,12 +1,17 @@
 'use client';
 import { useState } from 'react';
 import { SignalSpinner } from './brand/Loaders';
+import type { BenchmarkSnapshot } from '@/lib/baseline-loader';
 import type { TelemetryEnvelope } from '@/lib/schemas';
 
 export default function RefreshButton({
   onRefreshed,
 }: {
-  onRefreshed?: (payload: { as_of_ist: string; telemetry?: TelemetryEnvelope }) => void;
+  onRefreshed?: (payload: {
+    as_of_ist: string;
+    benchmark?: BenchmarkSnapshot;
+    telemetry?: TelemetryEnvelope;
+  }) => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +29,11 @@ export default function RefreshButton({
       if (!res.ok) {
         setError(data?.error || 'Refresh failed');
       } else if (onRefreshed) {
-        onRefreshed({ as_of_ist: data.as_of_ist, telemetry: data.telemetry });
+        onRefreshed({
+          as_of_ist: data.as_of_ist,
+          benchmark: data.benchmark,
+          telemetry: data.telemetry,
+        });
       }
     } catch {
       setError('Network error during refresh');

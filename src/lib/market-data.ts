@@ -346,3 +346,67 @@ function round2(x: number): number {
 
 // Re-export for convenience
 export { WATCHLIST, WATCHLIST_MAP, BENCHMARK_TICKER };
+export interface SandboxQuant {
+  ticker: string;
+  as_of_ist: string;
+  market_status: MarketStatus;
+  last_price_inr: number;
+  return_1y_pct: number;
+  return_4w_pct: number;
+  return_12w_pct: number;
+  volatility_annualized_pct: number;
+  beta_vs_nsei: number;
+  sharpe_1y: number;
+  max_drawdown_1y_pct: number;
+  quant_prior: number;
+  bars_used: number;
+}
+
+export async function computeSandboxQuant(ticker: string): Promise<SandboxQuant> {
+  const [benchRes, stockRes] = await Promise.all([
+    fetchChart(BENCHMARK_TICKER),
+    fetchChart(ticker),
+  ]);
+
+  if (stockRes.bars.length < 30) {
+    throw new Error('NOT_FOUND:' + ticker + ' returned only ' + stockRes.bars.length + ' price bars');
+  }
+
+  const benchAdj = benchRes.bars.map((b) => b.adjclose);
+  const benchDaily = dailyReturns(benchAdj);
+  const benchRet12w =
+    benchAdj.length >= 60 ? pctChange(benchAdj[benchAdj.length - 60], benchAdj[benchAdj.length - 1]) : 0;
+  const benchVol = stdev(benchDaily) * Math.sqrt(252) * 100;
+
+  const adj = stockRes.bars.map((b) => b.adjclose);
+  const lastAdj = adj[adj.length - 1];
+  const lastClose = stockRes.bars[stockRes.bars.length - 1].close;
+  const firstAdj = adj[0];
+
+  const ret1y = pctChange(firstAdj, lastAdj);
+  const ret12w = adj.length >= 60 ? pctChange(adj[adj.length - 60], lastAdj) : ret1y;
+  const ret4w = adj.length >= 20 ? pctChange(adj[adj.length - 20], lastAdj) : ret1y;
+
+  const daily = dailyReturns(adj);
+  const volAnnual = stdev(daily) * Math.sqrt(252) * 100;
+  const sharpe = computeSharpe(daily, 6.5);
+  const mdd = computeMaxDrawdownPct(adj);
+  const beta = computeBeta(daily, benchDaily);
+  const prior = computeQuantPrior(ret12w, benchRet12w, volAnnual, benchVol, sharpe);
+
+  return {
+    ticker,
+    as_of_ist: nowIST(),
+    market_status: stockRes.status,
+    last_price_inr: round2(lastClose),
+    return_1y_pct: round2(ret1y),
+    return_4w_pct: round2(ret4w),
+    return_12w_pct: round2(ret12w),
+    volatility_annualized_pct: round2(volAnnual),
+    beta_vs_nsei: round2(beta),
+    sharpe_1y: round2(sharpe),
+    max_drawdown_1y_pct: round2(mdd),
+    quant_prior: round2(prior),
+    bars_used: stockRes.bars.length,
+  };
+}

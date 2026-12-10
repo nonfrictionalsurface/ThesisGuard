@@ -6,7 +6,7 @@ import { LogoLockup } from './brand/LogoReveal';
 import RefreshButton from './RefreshButton';
 import type { ShockResultPayload } from './ShockConsole';
 import { formatISTString, getLiveClockNSEState } from '@/lib/format';
-import type { BaselineBundle } from '@/lib/baseline-loader';
+import type { BaselineBundle, BenchmarkSnapshot } from '@/lib/baseline-loader';
 import type { QuarantineLedgerEntry, TelemetryEnvelope } from '@/lib/schemas';
 
 interface AppContextValue {
@@ -17,6 +17,7 @@ interface AppContextValue {
   ledgerEntries: QuarantineLedgerEntry[];
   hasActiveShock: boolean;
   telemetry: TelemetryEnvelope;
+  setTelemetry: (t: TelemetryEnvelope) => void;
   handleShockComplete: (res: ShockResultPayload) => void;
   handleResetBaseline: () => void;
 }
@@ -48,7 +49,15 @@ export default function AppShell({
 }) {
   const pathname = usePathname();
   const [readingMode, setReadingMode] = useState<'analyst' | 'plain'>('analyst');
-  const [liveClock, setLiveClock] = useState(() => getLiveClockNSEState());
+  const [benchmark, setBenchmark] = useState<BenchmarkSnapshot>(baseline.benchmark);
+  const [liveClock, setLiveClock] = useState(() => ({
+    isOpen: baseline.benchmark.market_status === 'LIVE_DELAYED',
+    label:
+      baseline.benchmark.market_status === 'LIVE_DELAYED'
+        ? 'Live · Delayed'
+        : 'NSE Closed · Last Close',
+    stamp: formatISTString(baseline.benchmark.as_of_ist),
+  }));
   const [asOfIst, setAsOfIst] = useState(baseline.portfolio.as_of_ist);
   const [ledgerEntries, setLedgerEntries] = useState<QuarantineLedgerEntry[]>(baseline.initialLedger);
   const [hasActiveShock, setHasActiveShock] = useState(false);
@@ -62,6 +71,7 @@ export default function AppShell({
   });
 
   useEffect(() => {
+    setLiveClock(getLiveClockNSEState());
     const id = setInterval(() => setLiveClock(getLiveClockNSEState()), 30000);
     return () => clearInterval(id);
   }, []);
@@ -77,6 +87,8 @@ export default function AppShell({
   function handleResetBaseline() {
     setHasActiveShock(false);
     setLedgerEntries(baseline.initialLedger);
+    setBenchmark(baseline.benchmark);
+    setAsOfIst(baseline.portfolio.as_of_ist);
     setTelemetry({
       models_invoked: [],
       api_calls: 0,
@@ -87,16 +99,19 @@ export default function AppShell({
     });
   }
 
+  const liveBaseline: BaselineBundle = { ...baseline, benchmark };
+
   return (
     <AppContext.Provider
       value={{
-        baseline,
+        baseline: liveBaseline,
         readingMode,
         setReadingMode,
         asOfIst,
         ledgerEntries,
         hasActiveShock,
         telemetry,
+        setTelemetry,
         handleShockComplete,
         handleResetBaseline,
       }}
@@ -128,8 +143,9 @@ export default function AppShell({
               {liveClock.label}
             </span>
             <RefreshButton
-              onRefreshed={({ as_of_ist, telemetry: nextTel }) => {
+              onRefreshed={({ as_of_ist, benchmark: nextBench, telemetry: nextTel }) => {
                 setAsOfIst(as_of_ist);
+                if (nextBench) setBenchmark(nextBench);
                 if (nextTel) setTelemetry(nextTel);
               }}
             />
