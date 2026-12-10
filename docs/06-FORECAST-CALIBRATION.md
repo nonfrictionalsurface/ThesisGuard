@@ -1,5 +1,3 @@
-
-
 # 06 — Forecast Calibration & Brier Score Methodology
 
 * **Project:** ThesisGuard
@@ -26,11 +24,11 @@ Before the AI is even called, the `market-data.ts` engine computes a baseline pr
 The `quant_prior` is calculated using three deterministic tilts applied to a neutral 0.50 base:
 
 ### A. Momentum Tilt (Max ±0.10)
-Compares the stock's 12-week return against the benchmark's 12-week return. If the stock is outperforming the index, the prior increases.
-`momentum_tilt = clamp((stock_12w_ret - bench_12w_ret) * 1.5, -0.10, 0.10)`
+Compares the stock's 12-week percentage return against the benchmark's 12-week percentage return. If the stock is outperforming the index, the prior increases.
+`momentum_tilt = clamp(((stock_12w_ret - bench_12w_ret) / 100) * 1.5, -0.10, 0.10)`
 
 ### B. Volatility Tilt (Max ±0.05)
-Favors lower volatility. If a stock is highly volatile compared to the benchmark, its probability of a stable 4-week outperformance is penalized.
+Favors lower volatility. If a stock is highly volatile compared to the benchmark, its probability of a stable 4-week outperformance is penalized (defaulting `vol_ratio` to `1.0` if `bench_vol` is `0`).
 `vol_tilt = clamp((1 - (stock_vol / bench_vol)) * 0.05, -0.05, 0.05)`
 
 ### C. Sharpe Tilt (Max ±0.05)
@@ -49,8 +47,9 @@ The debate agents (Bull, Bear, Auditor) and the Chief Judge review the verified 
 
 ## 4. Base-Rate Abstention (The Honest AI)
 
-If a stock has sparse evidence (e.g., an ad-hoc sandbox ticker with no filing chunks), the AI does not guess. The Judge sets `evidence_status = INSUFFICIENT_VERIFIED_EVIDENCE` and forces the `qualitative_delta` to `0.0`. 
-The final probability is then pulled strictly into the neutral base rate: **0.45 to 0.55**.
+If a stock has sparse evidence (fewer verified claims than `MIN_VERIFIED_CLAIMS`, zero hydrated citations, or a failed judge call), the system does not rely on the model to self-police. Instead, `runDebate()` in `src/lib/agents.ts` deterministically sets `evidence_status = INSUFFICIENT_VERIFIED_EVIDENCE` and clamps the computed probability (`quant_prior + qualitative_delta`) strictly into the neutral base rate: **0.45 to 0.55**.
+
+For isolated ad-hoc `.NS` tickers queried through `/api/ticker` (sandbox mode, 0 LLM calls), `quant_prior` itself is clamped directly into **0.45 to 0.55**.
 
 ## 5. Brier Score Evaluation
 
@@ -78,5 +77,5 @@ flowchart TD
     
     FINAL --> BRIER["Brier Score Evaluation<br/>(Post-4-weeks)"]
     
-    JUDGE -. "Sparse Evidence?" .-> ABSTAIN["Base-Rate Abstention<br/>p = clamp(prior, 0.45, 0.55)<br/>Evidence: INSUFFICIENT"]
+    FINAL -. "Sparse Evidence /<br/>0 Hydrated Citations?" .-> ABSTAIN["Deterministic Base-Rate Pull<br/>p = clamp(p, 0.45, 0.55)<br/>Evidence: INSUFFICIENT"]
 ```

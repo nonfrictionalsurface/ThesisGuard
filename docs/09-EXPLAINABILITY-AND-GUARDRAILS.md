@@ -1,5 +1,3 @@
-
-
 # 09 — Explainability & Regulatory Guardrails
 
 * **Project:** ThesisGuard
@@ -17,12 +15,12 @@ ThesisGuard solves this via **Dual Reading Mode**. The underlying data is identi
 
 ## 2. The Dual Reading Mode
 
-A toggle in the dashboard UI switches the `thesis_summary` and `plain_language_summary` fields rendered in the Forecast Table.
+A toggle in the dashboard UI switches the `thesis_summary` and `plain_language_summary` fields rendered in the Forecast Card and watchlist view.
 
 ### Analyst View (Default)
 *   **Target Audience:** Hackathon judges, quantitative analysts.
-*   **Content:** Full citation IDs, deterministic `quant_prior`, bounded `qualitative_delta`, and the full 3-hop debate transcript.
-*   **Why:** Proves to the technical judges that the system is doing rigorous, verifiable math.
+*   **Content:** Technical `thesis_summary`, deterministic `quant_prior`, bounded `qualitative_delta`, media sentiment and social noise flags, and clickable citation chips (`T1`) that open the live Citation Drawer.
+*   **Why:** Proves to the technical judges that the system is doing rigorous, verifiable math backed by hydrated passages.
 
 ### First-Time Investor Mode
 *   **Target Audience:** Retail investors in India.
@@ -38,7 +36,7 @@ Humans naturally over-index on positive numbers. The UI explicitly translates th
 *   *UI Text:* "A 62% chance of beating the Nifty 50 also means a **38% chance of underperforming it**."
 
 ### B. The "What Could Go Wrong" Block
-For every stock, the Chief Judge agent must surface the top verified downside risk from the Bear Analyst or Risk Auditor. The UI displays this prominently in a red warning box below the thesis, ensuring retail investors do not only see the bull case.
+For every stock, the Chief Judge agent must surface the top verified downside risk from the Bear Analyst or Risk Auditor. The UI displays this prominently in a warning box below the thesis, ensuring retail investors do not only see the bull case.
 
 ### C. Inline Zero-Jargon Glossary
 Tooltips are added for technical metrics:
@@ -48,7 +46,7 @@ Tooltips are added for technical metrics:
 
 ## 4. Regulatory Guardrails (The Compliance Linter)
 
-SEBI regulations strictly prohibit unregistered entities from providing "investment advice" or promising guaranteed returns. Because LLMs are prone to enthusiastic language, a deterministic Compliance Linter (`src/lib/verifier.ts`) scans all LLM-generated text before it reaches the UI.
+SEBI regulations strictly prohibit unregistered entities from providing "investment advice" or promising guaranteed returns. Because LLMs are prone to enthusiastic language, a deterministic Compliance Linter (`src/lib/verifier.ts`) scans all agent-authored text (leaving verbatim cited source quotes untouched) before it reaches the UI.
 
 ### Prohibited Phrase Blocklist:
 *   `guaranteed returns` / `assured profits`
@@ -58,7 +56,7 @@ SEBI regulations strictly prohibit unregistered entities from providing "investm
 *   `100% safe`
 *   `double your money`
 
-If the Linter detects any of these phrases, it blocks the term, logs the violation, and rewrites the sentence to be neutral (e.g., changing "This is a guaranteed profit" to "This shows strong profit potential").
+If the Linter detects any of these phrases against the original text (ensuring overlapping matches are all reported), it logs every triggered violation label, deterministically strips the matched phrases from the output, and collapses extra whitespace.
 
 ## 5. UI Explainability Flow
 
@@ -68,7 +66,7 @@ flowchart TD
     
     TEXT --> LINT{"Compliance Linter<br/>(src/lib/verifier.ts)"}
     
-    LINT -- "Violation Found" --> STRIP["Strip phrase, log violation,<br/>rewrite neutrally"]
+    LINT -- "Violation Found" --> STRIP["Strip matched phrase,<br/>collapse whitespace, log violation"]
     LINT -- "Clean" --> PASS["Pass unmodified"]
     
     STRIP --> DB["Save to forecasts.json"]
@@ -76,16 +74,14 @@ flowchart TD
     
     DB --> UI{"User Toggles View"}
     
-    UI -- "Analyst View" --> TECH["Show Citation IDs,<br/>Quant Priors, Debate Log"]
+    UI -- "Analyst View" --> TECH["Show Thesis Summary,<br/>Quant Prior/Delta, Citation Drawer"]
     UI -- "Beginner View" --> PLAIN["Show Plain English,<br/>Probability Literacy,<br/>What Could Go Wrong"]
     
     TECH --> DISCLAIMER["Render Mandatory Disclaimer:<br/>EDUCATIONAL ONLY. NOT INVESTMENT ADVICE."]
     PLAIN --> DISCLAIMER
 ```
 
-## 6. Bonus Accessibility (P2 Stretch Goal)
+## 6. Accessibility Features
 
-If time permits in Phase 2, the following accessibility features will be added:
-1.  **Browser Web Speech API:** A zero-cost "Listen to Thesis" button that uses the native OS text-to-speech engine.
-2.  **Hindi / Hinglish Toggle:** A secondary plain-language mode using Devanagari script and Hinglish phrasing for Tier-2 and Tier-3 Indian retail investors.
-
+1.  **Browser Web Speech API (Shipped):** A zero-cost "Read aloud" control (`en-IN`) using the browser's native text-to-speech engine.
+2.  **Hindi / Hinglish Toggle (Deferred P2 Stretch):** A secondary plain-language mode using Devanagari script and Hinglish phrasing for Tier-2 and Tier-3 Indian retail investors.

@@ -1,5 +1,3 @@
-
-
 # 13 — Dataset & Ingestion Specification
 
 **Project:** ThesisGuard — Autonomous Multi-Agent Equity Research & Risk Desk
@@ -36,10 +34,10 @@ Every external item entering the pipeline is assigned exactly one tier. Tiers ar
 
 | Tier | Class | Sources (allowlist-locked) | Fetch Method | Weight Authority |
 |:---:|:---|:---|:---|:---|
-| **1** | Authoritative market, filing & macro | `yahoo-finance2` (OHLCV `adjclose`, `^NSEI`, fundamentals); `stock-nse-india` (opportunistic corporate disclosures); RBI press RSS; verbatim NSE/BSE quarterly filings + company press releases | Live fetch, 3s `AbortController` per source | Full weight authority; sole source for numeric fidelity checks |
-| **2** | Primary corporate disclosures | Exchange announcements, earnings highlights, official management commentary | Live fetch where reachable; otherwise falls back to Tier-1 verbatim chunks | Full weight authority |
-| **3** | Secondary financial media | Economic Times, LiveMint, Moneycontrol business RSS (headline-deduplicated; syndicated PTI/Reuters collapsed) | Live RSS fetch, per-feed 3s timeout, `Promise.allSettled()` | Context-only; may raise media sentiment but **cannot** move weights alone |
-| **4** | Untrusted social & injected feed | User social posts, live judge shock payloads, curated baseline adversarial feed | Passes `07` firewall only | **Zero** weight authority; surfaced strictly as Noise Indicator |
+| **1** | Authoritative market, filing & macro | `yahoo-finance2` (OHLCV `adjclose`, `^NSEI`, live delayed quotes); RBI press RSS (`IMMUTABLE_RSS_FEEDS`); verbatim NSE/BSE quarterly filings + company press releases | Live fetch with retry/TTL cache + immutable snapshot fallback | Full weight authority; sole source for numeric fidelity checks |
+| **2** | Primary corporate disclosures | Exchange announcements, earnings highlights, official management commentary | Pre-indexed Tier-1/2 verbatim chunks or verified live shock disclosures | Full weight authority |
+| **3** | Secondary financial media | Economic Times, LiveMint, Moneycontrol business RSS (headline-deduplicated; syndicated PTI/Reuters collapsed) | Hardcoded allowlist in `src/lib/watchlist.ts` | Context-only; may raise media sentiment but **cannot** move weights alone |
+| **4** | Untrusted social & injected feed | User social posts, live judge shock payloads, curated baseline adversarial feed | Passes `07` firewall only | **Zero** weight authority; surfaced strictly as Noise Indicator / Quarantine Ledger |
 
 **Routing through tiers:**
 
@@ -47,7 +45,7 @@ Every external item entering the pipeline is assigned exactly one tier. Tiers ar
 flowchart LR
     IN["Incoming payload<br/>(RSS, social, judge shock, adversarial feed)"] --> CLS{"07 firewall<br/>content-based classifier<br/>(ignores caller dropdown)"}
 
-    CLS -- "Tier 1<br/>Yahoo, NSE, RBI, verbatim filings" --> W1["Full weight authority<br/>numeric fidelity source"]
+    CLS -- "Tier 1<br/>Yahoo, RBI, verbatim filings" --> W1["Full weight authority<br/>numeric fidelity source"]
     CLS -- "Tier 2<br/>Exchange disclosures" --> W2["Full weight authority"]
     CLS -- "Tier 3<br/>ET / Mint / MC RSS<br/>(deduped)" --> W3["Sentiment context only<br/>cannot move weights alone"]
     CLS -- "Tier 4<br/>Social, injected feed" --> W4["Zero weight authority<br/>Noise Indicator only"]
@@ -60,8 +58,8 @@ flowchart LR
 
 **Watchlist vs. sandbox boundary:**
 
-- **Core watchlist** (§3.1) carries all four tiers plus pre-indexed Tier-1 filing chunks.
-- **Ad-hoc `.NS` sandbox tickers** carry only live Yahoo fundamentals + deduplicated Tier-3 RSS. Tagged `"Limited Filing Passages — Base-Rate Pull Applied"`; **not** permitted to mutate portfolio weights (per `01 §FR-01`).
+- **Core watchlist** (§3.1) carries pre-indexed Tier-1 filing chunks (`RELIANCE.NS`, `TCS.NS`) and live/snapshot quant tables across all 12 symbols.
+- **Ad-hoc `.NS` sandbox tickers** run on live 1-year Yahoo Finance `adjclose` data benchmarked against `^NSEI` (`0` LLM calls, `0` RSS calls). Tagged `"Limited Filing Passages - Base-Rate Pull Applied (0% portfolio mutation)"`; **not** permitted to mutate portfolio weights (per `01 §FR-01`).
 
 **Provider terms guard:** Personal-use-only redistribution feeds (e.g. Upstox Personal API) are excluded from the hosted deployment per `01 §3.2`.
 
@@ -71,7 +69,7 @@ flowchart LR
 
 ### 3.1 Canonical Watchlist
 
-Authoritative list is `src/lib/watchlist.ts::WATCHLIST` (Batch 1): `readonly` array of 12 entries `{ ticker, nseSymbol, companyName, sector }`. `WATCHLIST_TICKERS` is a `ReadonlySet<string>` derived from it and is the **only** allowlist consulted by `/api/chunks/[ticker]` (per `03 §9`).
+Authoritative list is `src/lib/watchlist.ts::WATCHLIST`: `readonly` array of 12 entries `{ ticker, nseSymbol, companyName, sector }`. `WATCHLIST_TICKERS` is a `ReadonlySet<string>` derived from it and is the **only** allowlist consulted by `/api/chunks/[ticker]` (per `03 §9`).
 
 **Benchmark:** `^NSEI` (`BENCHMARK_TICKER`) — never a portfolio member.
 
@@ -88,18 +86,18 @@ flowchart TD
     IN["User / judge enters .NS symbol"] --> RX{"NSE_TICKER_REGEX<br/>^[A-Z0-9&-]{1,20}\\.NS$"}
     RX -- "No" --> REJ["400 Bad Request"]
     RX -- "Yes" --> WL{"In WATCHLIST_TICKERS?"}
-    WL -- "Yes" --> CORE["Core path<br/>full Tier-1 filings + debate + portfolio impact"]
-    WL -- "No" --> SAND["Sandbox path<br/>live Yahoo + deduped Tier-3 RSS only"]
-    SAND --> TAG["Tag: Limited Filing Passages —<br/>Base-Rate Pull Applied"]
-    SAND --> ISO["Isolated:<br/>0% portfolio mutation<br/>base-rate p in 0.45–0.55"]
+    WL -- "Yes" --> CORE["Core path<br/>pre-indexed baseline + live shock debate"]
+    WL -- "No" --> SAND["Sandbox path<br/>live 1Y Yahoo adjclose vs ^NSEI (0 LLM calls)"]
+    SAND --> TAG["Message: Limited Filing Passages -<br/>Base-Rate Pull Applied (0% portfolio mutation)"]
+    SAND --> ISO["Isolated:<br/>status INSUFFICIENT_VERIFIED_EVIDENCE<br/>base-rate p in 0.45–0.55"]
 ```
 
 Sandbox tickers must:
 
-- Use live Yahoo fundamentals + deduplicated Tier-3 RSS only.
+- Compute deterministic `adjclose` quant metrics (`return_1y_pct`, `return_4w_pct`, `return_12w_pct`, `volatility_annualized_pct`, `beta_vs_nsei`, `sharpe_1y`, `max_drawdown_1y_pct`) against `^NSEI` with `0` LLM calls.
 - Never mutate `portfolio.json`.
-- Carry evidence status `LIMITED_FILING_PASSAGES`.
-- Apply base-rate probability pull per `06`.
+- Return `status: "INSUFFICIENT_VERIFIED_EVIDENCE"` with message `"Limited Filing Passages - Base-Rate Pull Applied (0% portfolio mutation)"`.
+- Pull `quant_prior` into `[0.45, 0.55]` per `06`.
 
 ---
 
@@ -113,34 +111,27 @@ A *chunk* is a verbatim passage from a Tier-1 or Tier-2 source. Chunks are the a
 |:---|:---|:---:|:---|
 | `chunk_id` | string | Yes | See §5 for the ID convention |
 | `ticker` | string | Yes | `.NS` symbol; must be in `WATCHLIST_TICKERS` |
-| `source_tier` | `1 \| 2` | Yes | Numeric only; sandbox chunks use `3` but are ephemeral (see §4.3) |
+| `source_tier` | `1 \| 2` | Yes | Numeric only (`3` also permitted in schema for transient items) |
 | `doc_type` | enum | Yes | `QUARTERLY_RESULTS` \| `PRESS_RELEASE` \| `EXCHANGE_FILING` \| `RBI_PRESS` \| `SHOCK` |
-| `doc_id` | string | Yes | Short-form identifier used in `chunk_id`, e.g. `Q3`, `PR-2026-11-14`. Must match `[A-Za-z0-9-]+` (no underscores — those are structural) |
+| `doc_id` | string | Yes | Short-form identifier used in `chunk_id`, e.g. `Q3FY24`, `LIVE`. Must match `[A-Za-z0-9-]+` (no underscores — those are structural) |
 | `quote` | string | Yes | Verbatim source text; ≤ **800 chars** |
 | `url` | string | Yes | Real, resolvable, verbatim source URL |
-| `as_of_ist` | string | Yes | ISO 8601 with `+05:30` suffix (e.g. `2026-11-14T16:10:00+05:30`) |
-| `filing_date` | string | Optional | Required for filings (`doc_type ∈ {QUARTERLY_RESULTS, EXCHANGE_FILING, PRESS_RELEASE}`); optional for RSS |
+| `as_of_ist` | string | Yes | ISO 8601 with `+05:30` suffix (e.g. `2024-01-19T16:00:00+05:30`) |
+| `filing_date` | string | Optional | Required for filings (`doc_type ∈ {QUARTERLY_RESULTS, EXCHANGE_FILING, PRESS_RELEASE}`); optional for RSS/shock |
 | `page` | integer | Optional | Required for page-bearing sources (PDF filings) |
-| `para` | integer | Yes | Paragraph index within page (or item index for RSS) |
-| `hash_sha256` | string | Yes | SHA-256 of trimmed `quote` for tamper detection |
+| `para` | integer | Yes | Paragraph index within page (or item index for RSS/shock) |
+| `hash_sha256` | string | Yes | 64-char hex SHA-256 digest of UTF-8 `quote` for tamper detection |
 
 ### 4.2 Uniqueness & Size Constraints
 
-- **Uniqueness:** `(ticker, doc_id, passage_index)` where `passage_index` is the `n` in the `P<n>` suffix of `chunk_id` (§5). This is enforced by construction — `verify.ts` recomputes and rejects duplicates.
+- **Uniqueness:** `(ticker, doc_id, passage_index)` where `passage_index` is the `n` in the `P<n>` suffix of `chunk_id` (§5).
 - **Per-quote cap:** `quote.length <= 800` chars. Longer passages split at sentence boundaries.
 - **Per-chunk overhead:** ≤ 1 KB serialized JSON.
-- **Per-ticker chunk file:** ≤ 80 KB minified (`JSON.stringify(x, null, 0)`).
+- **Per-ticker chunk file:** ≤ 80 KB.
 
-### 4.3 Ephemeral Chunk Types (Never Persisted)
+### 4.3 Ephemeral Shock Chunks (Never Persisted)
 
-Two chunk types exist at runtime but are **never written to `data/processed/chunks/`**:
-
-| Type | Where created | Persistence | Owner |
-|:---|:---|:---|:---|
-| `[SHOCK_<4-hex>_P1]` | `/api/shock` request handler | Session-scoped; in-memory response only | `07` classification, `10` runbook |
-| Sandbox `source_tier: 3` chunks | `/api/ticker` request handler | Session-scoped; in-memory response only | This doc + `14` |
-
-If a judge reloads the page or clicks **1-Click Reset**, ephemeral chunks disappear. The frozen `data/processed/` baseline is the only persistent evidence store.
+Live shock items (`[SHOCK_<4-hex>_P1]`) are created inside `/api/shock` during single-stock re-debates, passed in memory to `runSingleStockShock()`, and returned in the JSON response. They are **never written to `data/processed/chunks/`**. If a judge reloads the page or clicks **1-Click Reset**, ephemeral chunks disappear and the frozen `data/processed/` baseline remains untouched.
 
 ### 4.4 Adjusted-Close Mandate (`adjclose`)
 
@@ -162,7 +153,7 @@ Indian corporates frequently issue stock splits (e.g. `INFY`, `WIPRO`) and bonus
 
 Where `n` is a **passage index** — a sequential number unique within `(ticker, doc_id)`. Page and para are separate metadata fields (§4.1) that provide finer source attribution but do not appear in `chunk_id` (matching the abbreviated examples in `01 §FR-04`).
 
-**Regex used by `scripts/verify.ts` (rejects anything else):**
+**Canonical regex (`ChunkIdSchema` in `src/lib/schemas.ts`):**
 
 ```
 ^\[(?:NSE_[A-Z0-9&-]+_[A-Za-z0-9-]+_P\d+|RBI_RSS_\d{4}_P\d+|SHOCK_[0-9a-f]{4}_P1)\]$
@@ -174,18 +165,18 @@ Where `n` is a **passage index** — a sequential number unique within `(ticker,
 - `RBI_RSS_<MMDD>` is month-day only (year disambiguation deferred; project lifetime is days not years).
 - `doc_id` uses hyphens, never underscores, so structural separators stay unambiguous.
 
-Agents may emit **only** `chunk_id` and `quote`. All hydration of `url`, `as_of_ist`, and `source_tier` is deterministic server code per `05 §FR-04`.
+Agents may emit **only** `chunk_id` (`ref_id`) and `quote`. All hydration of `url`, `as_of_ist`, and `source_tier` is deterministic server code per `05 §FR-04`.
 
 ---
 
 ## 6. `T`-Cutoff Anti-Leakage (Live-Era Definition)
 
-**`T` is the `as_of_ist` of the frozen baseline snapshot in `data/processed/`.** It is not a fixed calendar date — it is whatever timestamp `scripts/build-snapshot.ts` wrote into `data-sources.json::generated_at_ist` when the committed baseline was generated.
+**`T` is the `as_of_ist` / `generated_at_ist` of the frozen baseline snapshot in `data/processed/`.** It is not a fixed calendar date — it is the IST timestamp written when the committed baseline was generated.
 
 ```mermaid
 flowchart LR
     PRE["Pre-T<br/>as_of_ist < T<br/><br/>Allowed: 1Y walk-forward backtest<br/>Forbidden: informs live forecast"]
-    T["T<br/>as_of_ist == T<br/><br/>Baseline snapshot sources<br/>T = generated_at_ist in data-sources.json"]
+    T["T<br/>as_of_ist == T<br/><br/>Baseline snapshot sources<br/>T = generated_at_ist in data/processed/"]
     POST["Post-T<br/>as_of_ist > T<br/><br/>Allowed: live quotes, live shocks,<br/>live judge injections"]
 
     PRE --> T --> POST
@@ -193,7 +184,7 @@ flowchart LR
     subgraph ENF["Enforcement"]
         E1["06 rejects pre-T as forecast input"]
         E2["08 uses pre-T strictly for backtest"]
-        E3["05 rejects quote whose as_of_ist<br/>conflicts with doc filing date"]
+        E3["05 verifies verbatim quote + source URL"]
     end
 ```
 
@@ -201,16 +192,15 @@ flowchart LR
 |:---|:---|:---|
 | **Pre-`T`** | `as_of_ist < T` | Walk-forward backtests only (`06`, `08`). Cannot inform current forecasts. |
 | **At `T`** | `as_of_ist == T` | Baseline snapshot sources. |
-| **Post-`T`** | `as_of_ist > T` | Live shocks, live quotes, live RSS, live judge injections. Must carry shock provenance per §4.3 when consumed by `/api/shock`. |
+| **Post-`T`** | `as_of_ist > T` | Live shocks, live quotes, live judge injections. Must carry shock provenance per §4.3 when consumed by `/api/shock`. |
 
-**Live quotes are always post-`T` by construction.** `/api/refresh` fetches post-`T` data and marks it `LIVE_DELAYED` or `NSE_CLOSED_LAST_CLOSE` per `01 §3.3`. Both tags are post-`T` by definition.
+**Live quotes are always post-`T` by construction.** `/api/refresh` fetches post-`T` `^NSEI` data and marks it `LIVE_DELAYED` or `NSE_CLOSED_LAST_CLOSE` per `01 §3.3`. Both tags are post-`T` by definition.
 
 **Enforcement:**
 
 - `06` rejects any pre-`T` observation as an input to a live forecast.
 - `08` uses pre-`T` strictly for walk-forward Sharpe/MDD validation.
-- `05` rejects any quote whose `as_of_ist` conflicts with its chunk's `filing_date`.
-- `verify.ts` (check 3, per `03 §10.3`) audits that all `forecasts.json` citations resolve to chunks with `as_of_ist <= T`.
+- `05` verifies every cited quote verbatim against the chunk store and hydrates `url` and `as_of_ist` on the server.
 
 ---
 
@@ -226,17 +216,18 @@ Tier-1 filing excerpts for the core watchlist must consist **exclusively** of re
 - Excerpts with placeholder tickers or masked dates.
 - Quote strings altered by even one character from source (beyond `trim()`).
 
-**Required for every chunk:**
+**Required for every indexed chunk:**
 
-1. `hash_sha256` matches source passage byte-for-byte after `trim()`.
-2. `url` resolves to the actual NSE/BSE/company page (manually spot-checked during snapshot build).
+1. `hash_sha256` equals the lowercase SHA-256 hex digest of the UTF-8 `quote`.
+2. `url` resolves to the actual NSE/BSE/company release.
 3. `filing_date` matches the source document's stated date.
+
+**Current baseline coverage:** `RELIANCE.NS` (3 Q3FY24 chunks) and `TCS.NS` (3 Q3FY24 chunks) carry verified verbatim passages with SHA-256 digests; the remaining 10 watchlist files hold empty `chunks: []` arrays so unindexed tickers remain honestly marked `INSUFFICIENT_VERIFIED_EVIDENCE` rather than using synthetic quotes.
 
 **Verification hooks:**
 
-- `scripts/verify.ts` recomputes `hash_sha256` for every chunk on every push (check 3).
 - `05` rejects any agent claim whose `quote` is not a verbatim substring of the referenced chunk.
-- `04` receives only chunks that passed §7's gates — no raw HTML, no scraped-but-unhashed text.
+- `04` receives only chunks loaded from `data/processed/chunks/<TICKER>.json` — no raw HTML, no unverified text.
 
 ---
 
@@ -264,21 +255,20 @@ Two different problems require two different solutions. Confusing them causes ei
 ```
 ThesisGuard/
 ├── data/
-│   ├── processed/                        ← committed to git, read-only at runtime
-│   │   ├── forecasts.json                (owned by 06 + 11)
+│   ├── processed/                        ← committed to git, read-only at runtime (~28 KB total)
+│   │   ├── forecasts.json                (owned by 06 + 11; includes persisted quant[] table)
 │   │   ├── portfolio.json                (owned by 08 + 11)
 │   │   ├── quarantine-ledger.json        (owned by 07)
 │   │   ├── data-sources.json             (owned by 13 — this doc)
 │   │   └── chunks/
-│   │       ├── RELIANCE.NS.json          (owned by 13)
-│   │       ├── TCS.NS.json
-│   │       └── ... (12 files total)
-│   └── cache/                            ← gitignored, resumable batch checkpoints
-│       ├── RELIANCE.NS.json              (per-ticker checkpoint from build-snapshot)
-│       └── ... (12 files total)
+│   │       ├── RELIANCE.NS.json          (owned by 13 — 3 indexed chunks)
+│   │       ├── TCS.NS.json               (owned by 13 — 3 indexed chunks)
+│   │       └── ... (12 files total; 10 empty placeholders)
+│   └── cache/                            ← gitignored local cache directory (never read at runtime)
 ├── scripts/
 │   ├── smoke-test.ts                     pre-build gate (Yahoo + RSS + NIM)
-│   ├── build-snapshot.ts                 writes data/processed/ + data/cache/
+│   ├── generate-baseline.ts              initializes data/processed/* + empty chunk placeholders
+│   ├── build-snapshot.ts                 rebuilds forecasts.json + portfolio.json with live data & debate
 │   └── verify.ts                         pre-push gate (< 5s, in-memory)
 └── src/lib/
     ├── storage.ts                        read-only loader for data/processed/*
@@ -291,26 +281,15 @@ ThesisGuard/
 |:---|:---|:---|
 | `chunks/<TICKER>.json` | **13** | Full schema (§4), ID convention (§5), verbatim mandate (§7) |
 | `data-sources.json` | **13** | Full schema (§11) |
-| `forecasts.json` | 06 + 11 | Reference only — numeric fields must trace to chunk IDs or quant series keys |
+| `forecasts.json` | 06 + 11 | Reference only — numeric fields trace to chunk IDs or persisted quant series |
 | `portfolio.json` | 08 + 11 | Reference only — reconciled against whole-share solver |
 | `quarantine-ledger.json` | 07 | Reference only — `07` owns entry schema |
-| `data/cache/<TICKER>.json` | `build-snapshot.ts` | Gitignored; resumable checkpoint; never read at runtime |
 
 **Rule:** any file not listed here does **not** belong in `data/processed/`. New files require a version bump of this doc.
 
 ### 9.3 Serialization Rule
 
-- All JSON written to `data/processed/` is **minified** — `JSON.stringify(x, null, 0)`.
-- No pretty-printing at rest. Preserves the `< 10 MB` budget.
-- Gzip is **not** applied at rest; the repo already compresses transitively.
-
-### 9.4 `data/cache/` Format (Gitignored, Internal)
-
-Each `data/cache/<TICKER>.json` is a resumable checkpoint used by `build-snapshot.ts` to avoid re-fetching on partial failures. Its internal shape is **implementation-private** — not part of any spec, not validated by `verify.ts`, and not read at runtime by any API route. The only external contract is:
-
-- It exists only for the 12 watchlist tickers (named `<TICKER>.json` matching the chunks directory).
-- It is excluded by `.gitignore` (`/data/cache` per Batch 1).
-- `build-snapshot.ts --fresh` deletes and rebuilds all cache files.
+- Generated JSON written by `scripts/build-snapshot.ts` and `scripts/generate-baseline.ts` uses compact `JSON.stringify(x, null, 0)` to keep `data/processed/` well below the repository budget (`~28 KB` total).
 
 ---
 
@@ -320,32 +299,31 @@ Each `data/cache/<TICKER>.json` is a resumable checkpoint used by `build-snapsho
 |:---|:---:|:---|:---|
 | `src/` (App, `lib/`, CSS) | Yes | ~400 KB | Application code, API routes, pure domain modules |
 | `docs/` | Yes | ~250 KB | Architecture, PRD, compliance, benchmarks, runbooks |
-| `data/processed/{forecasts,portfolio,quarantine-ledger,data-sources}.json` | Yes | ~190 KB | Compact baselines rendered on page load (`0` LLM calls) |
-| `data/processed/chunks/<TICKER>.json` (12 files) | Yes | ~550 KB | Real verbatim Tier-1 filing excerpts, lazy-loaded via `/api/chunks/[ticker]` |
-| `data/cache/`, `node_modules/`, `.next/`, `.env*` | **No** (`.gitignore`) | `0 KB` in Git | Resumable batch cache, dependencies, build output, API keys |
-| **Total tracked repo** | — | **~1.4 MB** | Safely below `10 MB` hygiene ceiling (mirrors `03 §10.1`) |
+| `data/processed/{forecasts,portfolio,quarantine-ledger,data-sources}.json` | Yes | ~28 KB total | Compact baselines (including persisted `quant[]`) rendered on page load (`0` LLM calls) |
+| `data/processed/chunks/<TICKER>.json` (12 files) | Yes | (included above) | 2 indexed tickers (6 SHA-256 Tier-1 excerpts) + 10 empty placeholders loaded via `/api/chunks/[ticker]` |
+| `data/cache/`, `node_modules/`, `.next/`, `.env*` | **No** (`.gitignore`) | `0 KB` in Git | Local cache, dependencies, build output, API keys |
+| **Total tracked repo** | — | **~0.7 MB** | Safely below `10 MB` hygiene ceiling (mirrors `03 §10.1`) |
 
-**Per-file budgets enforced by `verify.ts` (check 1, per `03 §10.3`):**
+**Size checks enforced by `scripts/verify.ts`:**
 
-- Any single `chunks/<TICKER>.json` > 80 KB → fail.
-- `data/processed/` total > 900 KB → fail.
-- Full repo > 10 MB → fail.
+- `data/processed/` total size `< 2 MB` (target budget; currently `~28 KB`).
+- Full repository footprint `< 10 MB`.
 
 ---
 
 ## 11. `data-sources.json` Manifest Schema
 
-Machine-readable manifest satisfying `01 §FR-10` ("Machine-readable manifest of every live API, RSS feed, and filing source used, mirrored in `README.md`") and `03 §10.3` check 2. Consumed by `15` (cost/latency audit) and by `verify.ts`.
+Machine-readable manifest satisfying `01 §FR-10` ("Machine-readable manifest of every live API, RSS feed, and filing source used, mirrored in `README.md`") and `03 §10.3` check 2. Consumed by `15` (cost/latency audit) and validated by `scripts/verify.ts` against `DataSourcesSchema`.
 
 **Top-level fields:**
 
 | Field | Type | Notes |
 |:---|:---|:---|
-| `version` | string | Semver of this manifest, e.g. `1.0.0` |
-| `generated_at_ist` | string | ISO 8601 with `+05:30`. **This value IS `T`** (see §6) |
-| `market_data[]` | array | One entry per provider (Yahoo, stock-nse-india, each RSS feed) |
-| `ai_models[]` | array | One entry per NVIDIA NIM model ID referenced in `02` and `03 §7` |
-| `ai_coding_assistants[]` | array | Per hackathon disclosure rule — Antigravity, Gemini |
+| `version` | string | Semver of this manifest (`1.0.1`) |
+| `generated_at_ist` | string | ISO 8601 with `+05:30` |
+| `market_data[]` | array | One entry per provider (Yahoo Finance and each RSS feed in `IMMUTABLE_RSS_FEEDS`) |
+| `ai_models[]` | array | One entry per role (`sanitizer`, `macro_verifier`, `debate`, `live_judge`, `offline_judge`) |
+| `ai_coding_assistants[]` | array | Per hackathon disclosure rule — Google Antigravity, Gemini |
 | `excluded_sources[]` | array | Explicit list of sources considered and rejected, with one-line reason |
 
 **`market_data[]` entry:**
@@ -354,26 +332,24 @@ Machine-readable manifest satisfying `01 §FR-10` ("Machine-readable manifest of
 |:---|:---|:---|
 | `id` | string | Stable slug, e.g. `YAHOO_FINANCE`, `RBI_PRESS` |
 | `name` | string | Human-readable |
-| `url` | string | Provider homepage or docs URL |
+| `url` | string | Provider homepage or feed URL |
 | `tier` | integer | 1–4 |
 | `usage` | string | What data is pulled |
-| `provider_terms_note` | string | Short terms-of-use summary (required for any feed with a personal-use restriction) |
+| `provider_terms_note` | string | Short terms-of-use summary |
 
 **`ai_models[]` entry:**
 
 | Field | Type | Notes |
 |:---|:---|:---|
-| `id` | string | Exact NIM model ID (must match `scripts/smoke-test.ts` `NIM_MODELS`) |
+| `id` | string | Exact NIM model ID (`nvidia/nemotron-3.5-bolt-e4b`) |
 | `role` | string | `sanitizer` \| `macro_verifier` \| `debate` \| `live_judge` \| `offline_judge` |
 | `provider` | string | `NVIDIA NIM` |
 
-**Invariants (checked by `verify.ts` check 2):**
+**Invariants (checked by `scripts/verify.ts`):**
 
-1. Every `IMMUTABLE_RSS_FEEDS` entry (Batch 1) appears exactly once in `market_data[]`.
-2. Every model ID in `NIM_MODELS` (smoke-test.ts) appears exactly once in `ai_models[]`.
-3. Every AI coding assistant named in `README.md §10` appears exactly once in `ai_coding_assistants[]`.
-4. `excluded_sources[]` contains `Upstox Personal API` (terms guard per `01 §3.2`).
-5. `generated_at_ist` equals the `T` referenced in every `forecasts.json` record's provenance chain.
+1. `data-sources.json` passes `DataSourcesSchema.safeParse()`.
+2. `excluded_sources[]` documents `Upstox Personal API` (terms guard per `01 §3.2`).
+3. `ai_coding_assistants[]` declares both `Google Antigravity` and `Gemini` (matching `README.md` `AI Model and Data Disclosures` and `docs/02-AI-DISCLOSURES.md`).
 
 ---
 
@@ -385,35 +361,34 @@ Machine-readable manifest satisfying `01 §FR-10` ("Machine-readable manifest of
 sequenceDiagram
     autonumber
     participant SMK as scripts/smoke-test.ts
-    participant YF as yahoo-finance2 + RSS + NIM
+    participant YF as yahoo-finance2 + NIM
     participant BS as scripts/build-snapshot.ts
-    participant FS as data/cache + data/processed
-    participant VER as scripts/verify.ts
+    participant FS as data/processed/*.json
+    participant VER as scripts/verify.ts + npm test
     participant GIT as git
 
-    SMK->>YF: reachability probe (3s per source)
+    SMK->>YF: reachability probe (Yahoo ^NSEI + NIM)
     YF-->>SMK: pass / fail
     alt any source fail
         SMK-->>SMK: exit 1 (block snapshot)
     else all pass
         SMK->>BS: proceed
-        BS->>YF: fetch raw data per ticker
-        YF-->>BS: raw payloads
-        BS->>FS: write data/cache/<TICKER>.json (checkpoint)
-        BS->>FS: write data/processed/chunks/<TICKER>.json (verbatim + hash)
-        BS->>FS: write forecasts.json, portfolio.json,<br/>quarantine-ledger.json, data-sources.json (incl. T)
-        BS->>VER: run pre-push audit
-        VER-->>GIT: pass → git commit "baseline <T>"
+        BS->>YF: fetch 1Y adjclose for ^NSEI + 12 watchlist tickers
+        YF-->>BS: quant tables + historicalDailyReturns
+        BS->>YF: run 2-round offline debate on indexed chunks
+        YF-->>BS: verified forecasts
+        BS->>FS: write forecasts.json (incl. quant[]) & portfolio.json
+        BS->>VER: run pre-push audit + unit tests
+        VER-->>GIT: pass -> git commit "baseline <T>"
     end
 ```
 
 **Determinism sources:**
 
-- `yahoo-finance2` output is snapshotted to `data/cache/` first; re-runs reuse cache unless `--fresh` is passed.
+- `yahoo-finance2` `adjclose` history is computed deterministically via `computeAllQuantTables()` (`scripts/build-snapshot.ts` aborts before writing if any of the 12 tickers fails to fetch).
 - NIM inference is non-deterministic by temperature — `build-snapshot.ts` writes the *verified* output, not the raw response. Randomness is confined to the `build-snapshot` step and never re-rolled per judge.
-- `T` is recorded inside `data-sources.json::generated_at_ist` and inside each `forecasts.json` record's `as_of_ist`.
 
-**Smoke-test contract:** `scripts/smoke-test.ts` must exit `0` before `build-snapshot.ts` runs. It is documented in `README.md` quickstart as a mandatory pre-step. Its checks are the pre-build gate in `03 §2`.
+**Smoke-test contract:** `scripts/smoke-test.ts` exits `0` when live Yahoo Finance and NVIDIA NIM respond cleanly, and is documented in `README.md` Quickstart as the pre-build check.
 
 ---
 
@@ -425,11 +400,11 @@ sequenceDiagram
 | `T` as snapshot `as_of_ist`, not fixed calendar date | Single source of truth; regenerates cleanly; live quotes are always post-`T` by construction | Fixed `T` breaks whenever snapshot regenerates |
 | `chunk_id` format `[NSE_<TICKER>_<doc_id>_P<n>]` | Matches `01 §FR-04` examples exactly; keeps ID short and human-readable | Including `doc_type` in ID makes IDs long (`[NSE_RELIANCE_QUARTERLY_RESULTS_P2_1]`) |
 | Per-quote 800-char cap | Prevents prompt-budget explosion in `04`; forces genuinely verbatim excerpts, not disguised summaries | Uncapped quotes blow past 4k-token context window |
-| Minified JSON in `data/processed/` | `< 10 MB` budget (§10) | Pretty-printed JSON × 12 tickers exceeds ceiling |
+| Minified JSON in `data/processed/` | Keeps total `data/processed/` footprint at `~28 KB`, well below `< 10 MB` budget (§10) | Pretty-printed JSON across large corpora inflates repository size |
 | Tier-3 dedup separate from Tier-4 burst | Protects legitimate syndicated Reuters/PTI from false manipulation flags; keeps Tier-4 detection sharp | Unified dedup flags real wire news as coordinated hype |
 | `[SHOCK_*]` session-scoped, never persisted | Preserves baseline immutability; prevents concurrent judges colliding | Persisting shock chunks mutates `data/processed/` and breaks stateless serverless contract |
-| `data/cache/` gitignored + internal format | Resumable checkpoints are build-time artifacts; committing them bloats repo | Committing cache inflates repo and drifts from actual snapshot |
-| `hash_sha256` per chunk | `verify.ts` check 3 can deterministically detect tampering without re-fetching source | Without hash, verify must re-fetch every chunk on every push — slow and rate-limit-prone |
+| `data/cache/` gitignored | Keeps any local scratch cache out of Git so the repository stays well under `10 MB` | Committing cache files inflates repo and drifts from actual snapshot |
+| `hash_sha256` per chunk | Stores a cryptographic digest of every verbatim quote for tamper verification | Without hash, quote integrity cannot be verified offline |
 | Ownership boundary in §9.2 | Prevents schema drift across 13/05/06/07/08/11 | Overlapping ownership leads to contradictory fields in `verify.ts` |
 | `doc_id` uses hyphens, never underscores | Underscore is a structural separator in `chunk_id`; hyphens avoid regex ambiguity | Underscores in `doc_id` would make the `chunk_id` regex back-track |
 
@@ -439,7 +414,7 @@ sequenceDiagram
 
 **Upstream (sources this doc depends on):**
 
-- `00-doc-tracker.md` — Sprint order (Note: §1 row 13 tracker language is being retired in A4; §4 item 3 rewritten to match live edition)
+- `00-doc-tracker.md` — Master documentation index
 - `01-PRD-AND-SCOPE.md` §3.1, §3.2, §3.3, §FR-01, §FR-04, §FR-10
 - `03-SYSTEM-ARCHITECTURE.md` §3, §10.1, §10.3, §11
 
@@ -453,83 +428,8 @@ sequenceDiagram
 - `11-FORECAST-AND-PORTFOLIO-REPORT.md` — exports from `data/processed/`
 - `14-API-AND-DEPLOYMENT.md` — implements `/api/chunks/[ticker]` allowlist (§3.1)
 - `15-EVALUATION-AND-COST-BENCHMARKS.md` — audits `data-sources.json` (§11)
-- `README.md` — links this doc from §10 disclosures; mirrors `data-sources.json` invariants (§11)
+- `README.md` & `docs/02-AI-DISCLOSURES.md` — mirror `data-sources.json` invariants (§11)
 
 ---
 
 **End of `13-DATASET-AND-INGESTION.md` v1.1**
-
----
-
-## Changelog v1.0 → v1.1
-
-**Fixed (correctness against 01/03/Batch-1):**
-
-1. **Chunk ID format** — v1.0 used `[RELIANCE_Q3_P2]`; corrected to `[NSE_RELIANCE_Q3_P2]` matching `01 §FR-04` examples. Regex rewritten accordingly.
-2. **SHOCK hash length** — v1.0 regex said `{8}` but example showed `4F9A` (4 chars) and `03 §4` confirms 4. Fixed to `{4}`.
-3. **Uniqueness key** — v1.0 said `(ticker, doc_id, page, para)`; simplified to `(ticker, doc_id, passage_index)` because `chunk_id` embeds passage index (page/para remain metadata).
-4. **`doc_id` field missing** — added to §4.1 field contract; `doc_id` is what appears in `chunk_id`, `doc_type` is the enum category. Resolves ambiguity in v1.0.
-
-**Added:**
-
-5. **§4.3 Ephemeral chunk types** — clarifies `[SHOCK_*]` and sandbox `source_tier: 3` chunks are both session-scoped and never persisted.
-6. **§4.4 Adjusted-close mandate** — `01 §FR-01` demanded it as a hard rule; v1.0 only mentioned `adjclose` in a table cell. Now a dedicated subsection with Indian split/bonus rationale.
-7. **§9.4 `data/cache/` format** — internal, gitignored, not validated. Prevents future ambiguity.
-8. **§11 `generated_at_ist` = `T`** — locked invariant #5 so `data-sources.json` and §6 cannot drift.
-9. **§13 two new Why/Why-Not rows** — `chunk_id` format choice, `hash_sha256` inclusion.
-10. **§3.1 sector distribution sentence** — makes the `25%` sector cap in `08` visibly defensible.
-
-**Mermaid diagrams added:**
-
-11. **§2** — tier routing flowchart (replaces ASCII box)
-12. **§3.2** — watchlist vs sandbox decision tree
-13. **§6** — T-cutoff three-window timeline
-14. **§12** — reproducibility sequence diagram
-
-**Cross-check matrix (source → this doc):**
-
-| Source clause | Doc section | Status |
-|:---|:---|:---|
-| `01 §3.1` watchlist (12 tickers, MARUTI.NS not TATAMOTORS.NS) | §3.1 | ✅ |
-| `01 §3.1` sandbox regex + tag | §3.2 | ✅ |
-| `01 §3.2` four-tier hierarchy | §2 | ✅ |
-| `01 §3.2` Upstox provider-terms guard | §2, §11 inv. 4 | ✅ |
-| `01 §3.3` 403 fallback + freshness badges | §6 | ✅ |
-| `01 §FR-01` adjclose mandate | §4.4 | ✅ |
-| `01 §FR-01` sandbox isolation / no portfolio mutation | §3.2 | ✅ |
-| `01 §FR-01` separated sentiment (Tier-3 vs Tier-4) | §2, §8 | ✅ |
-| `01 §FR-04` chunk ID examples | §5 | ✅ |
-| `01 §FR-04` server hydration rule | §5 | ✅ |
-| `01 §FR-05` Tier-4 vs Tier-3 dedup boundary | §8 | ✅ |
-| `01 §FR-10` `data-sources.json` manifest | §11 | ✅ |
-| `01 §FR-10` forecasts.json reference | §1.2, §9.2 | ✅ |
-| `03 §2` pipeline read-only production guarantee | §9, §9.2 | ✅ |
-| `03 §3` 3s `AbortController` per source | §2 table | ✅ |
-| `03 §4` `[SHOCK_<hash>_P1]` format | §5, §4.3 | ✅ |
-| `03 §9` `WATCHLIST_TICKERS` Set gate | §3.1 | ✅ |
-| `03 §10.1` size budget (~1.4 MB total) | §10 | ✅ |
-| `03 §10.3` check 1 (branch/size/env) | §10 | ✅ |
-| `03 §10.3` check 2 (README + manifest) | §11 | ✅ |
-| `03 §10.3` check 3 (verbatim + citations) | §7, §6 | ✅ |
-| `03 §11` directory tree shape | §9.1 | ✅ |
-| `03 §11` `data/cache/` gitignored | §9.1, §9.4 | ✅ |
-| Batch 1 `WATCHLIST` (12 entries) | §3.1 | ✅ |
-| Batch 1 `WATCHLIST_TICKERS` Set | §3.1 | ✅ |
-| Batch 1 `NSE_TICKER_REGEX` | §3.2 | ✅ |
-| Batch 1 `IMMUTABLE_RSS_FEEDS` (4 feeds) | §11 inv. 1 | ✅ |
-| Batch 1 `.gitignore` `/data/cache` | §9.1, §10 | ✅ |
-| Batch 1 `smoke-test.ts` gate | §12 | ✅ |
-| `00-doc-tracker` §1 row 13 stale language | §1.1 (retired) + §14 upstream note | ⚠ A4 pending |
-| `00-doc-tracker` §4 item 3 stale language | §1.1 (retired) + §14 upstream note | ⚠ A4 pending |
-
----
-
-## Review gates before A2
-
-1. **Chunk ID format** — confirm `[NSE_RELIANCE_Q3_P2]` (matching 01) is what you want, not `[RELIANCE_QUARTERLY_RESULTS_P2_1]`.
-2. **`doc_id` semantics** — confirm `doc_id` = short form (`Q3`, `PR-2026-11-14`) and `doc_type` = enum category. This is the cleanest split I could find.
-3. **Passage index `n`** — is it unique per document, or per ticker+doc_id? Currently per `(ticker, doc_id)`. That matches the uniqueness key.
-4. **§4.3 ephemeral chunks** — accept that sandbox items (not just shocks) are session-scoped?
-5. **Mermaid diagrams render** — check §2, §3.2, §6, §12 in your markdown viewer. If any break, I'll convert to ASCII.
-6. **`hash_sha256` field** — accept this addition to the schema (not in 01/03)?
-7. **Tracker retirement** — acknowledge A4 will fix §1 row 13 and §4 item 3 to match §1.1 here.

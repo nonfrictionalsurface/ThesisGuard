@@ -1,5 +1,3 @@
-
-
 # 03 — System Architecture Specification
 
 * **Project:** ThesisGuard — Autonomous Multi-Agent Equity Research & Risk Desk
@@ -32,26 +30,26 @@ flowchart TB
         NSE["stock-nse-india<br/>Opportunistic Corporate Disclosures"]
         RSS["Immutable RSS Allowlist<br/>RBI Press Releases + ET / Mint / Moneycontrol"]
         ADV["Curated Baseline Adversarial Feed<br/>(Pre-Seeds Quarantine Ledger on Load)"]
-        NIM["NVIDIA NIM Free Tier (40 RPM)<br/>Nemotron 3.5 Bolt E4B"]
+        NIM["NVIDIA NIM Free Tier (40 RPM)<br/>Nemotron 3.5 Bolt E4B (Tier-B: Lightning 30B)"]
     end
 
     subgraph PATHA["Path A: Offline Snapshot Builder (scripts/build-snapshot.ts)"]
         SMK["scripts/smoke-test.ts<br/>Verify 10-12 .NS Tickers & Live NIM IDs"]
         ING["market-data.ts<br/>adjclose Quant Engine + Tier-3 Dedup"]
         SAN_A["sanitizer.ts<br/>Firewall + Quarantine Ledger"]
-        DEB_A["agents.ts<br/>2-Round Debate + Local Cache Checkpointing"]
+        DEB_A["agents.ts<br/>2-Round Debate"]
         VER_A["verifier.ts<br/>Quote/Numeric Check + URL Hydration + Linter"]
         PORT_A["portfolio.ts<br/>Rs 10L Allocator + 1Y Backtest + Stress Tests"]
     end
 
-    subgraph STORE["Immutable Read-Only Repo Store (data/processed/ ~800 KB)"]
+    subgraph STORE["Immutable Read-Only Repo Store (data/processed/ ~28 KB)"]
         FJSON["forecasts.json & portfolio.json"]
         QJSON["quarantine-ledger.json & data-sources.json"]
-        CJSON["chunks/TICKER.json (10-12 Watchlist Files)<br/>Real Verbatim Tier-1 Filing Excerpts Only"]
+        CJSON["chunks/TICKER.json (12 Watchlist Files: 2 Indexed)<br/>Real Verbatim Tier-1 Excerpts + SHA-256"]
     end
 
     subgraph PATHB["Path B: Online Runtime (Next.js 15 Node.js Serverless - 0 Disk Writes)"]
-        UI["Minimalist Monochrome Dashboard<br/>Analyst / First-Time Investor Mode"]
+        UI["5-Page Next.js 15 Brand Kit UI<br/>Analyst / First-Time Investor Mode"]
         API_CHUNK["GET /api/chunks/[ticker]<br/>Static Set Allowlist + On-Demand Drawer"]
         API_REF["POST /api/refresh<br/>TTL-Cached Live Quote Refresh"]
         API_SHOCK["POST /api/shock<br/>Stateless Live Market Shock Engine"]
@@ -83,8 +81,6 @@ flowchart TB
     API_SHOCK --> FJSON
     API_SHOCK --> CJSON
     UI --> API_TICK <--> YF
-    API_TICK <--> RSS
-    API_TICK <--> NIM
 ```
 
 ### Diagram Walkthrough
@@ -93,7 +89,7 @@ flowchart TB
 * **Zero-API Initial Render & Pre-Seeded Ledger:** When a judge opens the dashboard, Next.js Server Components read `forecasts.json`, `portfolio.json`, and the non-empty pre-seeded `quarantine-ledger.json` directly from `data/processed/` with **0 live LLM calls**—ensuring instant initial rendering and immediate proof of firewall behavior.
 * **Lazy Chunk Isolation & Path-Traversal Guard:** Full real verbatim Tier-1 filing excerpts stay split per ticker under `data/processed/chunks/<TICKER>.json` and load only when a user opens a citation via `GET /api/chunks/[ticker]`, which strictly validates `[ticker]` against a static `WATCHLIST_TICKERS` `Set` before resolving any file path.
 * **Read-Only Production Guarantee:** Only Path A (local CLI) writes JSON files. Every Path B route executes strictly in memory (`0` disk writes), returning updated shock overlays or refreshed quotes to browser React state so Vercel's read-only filesystem never throws errors and concurrent judges never collide.
-* **Isolated Sandbox Boundary:** `POST /api/ticker` evaluates out-of-watchlist `.NS` tickers cleanly using live Yahoo + deduplicated Tier-3 RSS data with automatic base-rate moderation and zero mutation of `portfolio.json`.
+* **Isolated Sandbox Boundary:** `POST /api/ticker` evaluates out-of-watchlist `.NS` tickers cleanly using live 1-year Yahoo Finance `adjclose` history benchmarked against `^NSEI` (0 LLM calls, automatic base-rate pull into `[0.45, 0.55]`, and zero mutation of `portfolio.json`).
 
 ---
 
@@ -103,7 +99,7 @@ Cloud datacenter IPs (Vercel/Render) routinely hit HTTP `403` WAF blocks on NSE 
 
 ```mermaid
 flowchart LR
-    REQ["Refresh / Snapshot / Ticker Request"] --> COALESC["In-Memory TTL Cache +<br/>In-Flight Request Coalescing<br/>(5m Quotes | 15m RSS)"]
+    REQ["Refresh / Snapshot / Ticker Request"] --> COALESC["In-Memory TTL Cache +<br/>In-Flight Request Coalescing<br/>(5m Bucketed Yahoo Charts)"]
 
     COALESC --> YF_CALL["yahoo-finance2<br/>3s Timeout"]
     COALESC --> NSE_CALL["stock-nse-india<br/>3s Timeout"]
@@ -128,9 +124,9 @@ flowchart LR
 
 ### Diagram Walkthrough
 
-* **Request Coalescing & TTL Caching:** If multiple judges click **Refresh Live NSE Data** concurrently, in-flight promise deduplication executes **1** upstream Yahoo/RSS call and shares the result across all waiting requests—preventing upstream throttling.
+* **Request Coalescing & TTL Caching:** If multiple judges click **Refresh Live NSE Data** concurrently, in-flight promise deduplication executes **1** upstream Yahoo Finance `^NSEI` chart call and shares the result across all waiting requests—preventing upstream throttling.
 * **`403` WAF & Feed Fault Isolation:** `stock-nse-india` is called opportunistically; if Vercel's IP receives a `403`, the pipeline smoothly serves the verified verbatim pre-indexed quarterly filing excerpts without failing. Similarly, `Promise.allSettled()` with `3s` `AbortController` timeouts ensures one slow RSS feed never stalls the response.
-* **Zero SSRF Surface:** RSS URLs are locked to a hardcoded immutable allowlist constant in `src/lib/market-data.ts`; user requests can never supply arbitrary URLs for the server to fetch.
+* **Zero SSRF Surface:** RSS URLs are locked to a hardcoded immutable allowlist constant (`IMMUTABLE_RSS_FEEDS`) in `src/lib/watchlist.ts`; user requests can never supply arbitrary URLs for the server to fetch.
 * **Split-Adjusted Math & Sentiment Hygiene:** Every return, beta, and drawdown is calculated strictly from `adjclose` (preventing Indian bonus issues/splits from looking like price crashes). Tier-3 syndicated wire news is deduplicated (preventing false manipulation flags), while Tier-4 social chatter is isolated strictly as a **Noise Indicator** so hype never inflates conviction.
 
 ---
@@ -144,7 +140,7 @@ flowchart TD
     IN["Incoming Text Payload<br/>(RSS News, Social Post, Baseline Adversarial Feed, or Live Judge Shock)"] --> S1
 
     subgraph FW["src/lib/sanitizer.ts — Deterministic-First Pre-Agent Firewall"]
-        S1["Stage 1: Deterministic Stealth Sanitizer (< 50ms | 0 LLM Calls)<br/>Strip zero-width Unicode, HTML/MD comments,<br/>Decode Base64/Hex, Scan Override & Authority Spoofing"]
+        S1["Stage 1: Deterministic Stealth Sanitizer (< 50ms | 0 LLM Calls)<br/>Strip zero-width Unicode, HTML/MD comments,<br/>Flag Base64/Hex, Scan Override & Authority Spoofing"]
         S2["Stage 2: Deterministic Credibility & Filing Gate (< 50ms)<br/>Ignore Caller Dropdown -> Check Attribution Markers,<br/>Tier-1 Filing Cross-Check & Rumour Heuristics"]
         S2B["Stage 2b (Ambiguous Payloads Only): Fast LLM Classifier<br/>(2.5s Timeout | Fail-Closed to Quarantine on Timeout)"]
         S3["Stage 3: Tier-4 Hype & Numeric Contradiction Check<br/>Burst/Jaccard Clustering (Tier-4 Only) +<br/>Tier-1 Filing Revenue/Debt Number Cross-Check"]
@@ -188,14 +184,14 @@ Running six sequential agent calls would breach live latency targets. ThesisGuar
 ```mermaid
 sequenceDiagram
     autonumber
-    participant CTX as Context Budgeter<br/>(Tier-1 + BM25 <= 4k Tokens)
+    participant CTX as Context Budgeter<br/>(Tier-1 + Quant Table)
     participant R1 as Hop 1 (Parallel, 6.0s Live)<br/>Bull | Bear | Risk Auditor
     participant VER as Deterministic Verifier<br/>(src/lib/verifier.ts)
     participant R2 as Hop 2 (Parallel, 6.0s Live)<br/>Bull Rebuttal | Bear Rebuttal
-    participant JDG as Hop 3: Chief Judge<br/>(6.0s Live / 30s Offline)
+    participant JDG as Hop 3: Chief Judge<br/>(6.0s Live / 20s Offline)
     participant OUT as Server Hydration &<br/>Compliance Linter
 
-    CTX->>R1: Dispatch Quant Table + Verified Chunks (Promise.allSettled)
+    CTX->>R1: Dispatch Quant Table + Verified Chunks (Promise.all + try/catch)
     Note over R1: Agents output ref_id + quote ONLY<br/>(No URLs, no timestamps, no arithmetic)
     R1-->>VER: 3 Structured JSON Briefs
     VER->>VER: Verbatim Substring Check + Numeric Fidelity Check
@@ -219,8 +215,8 @@ sequenceDiagram
 
 ### Diagram Walkthrough
 
-* **Context Token Budgeting:** Before Hop 1, the Context Budgeter pins the deterministic `adjclose` quant table and verbatim Tier-1 filing excerpts first, then fills remaining capacity up to `4,000` tokens with BM25 top-K passages—preventing prompt bloat and keeping quote recall crisp.
-* **3-Hop Parallel Execution:** Round 1 (`Bull`, `Bear`, `Risk Auditor`) runs simultaneously via `Promise.allSettled()`. Round 2 (`Bull Rebuttal`, `Bear Rebuttal`) runs simultaneously so analysts directly challenge each other's strongest surviving cited claims before the Chief Judge rules in Hop 3.
+* **Context Bounding:** Before Hop 1, `agents.ts` formats the deterministic `adjclose` quant table alongside indexed filing chunks (capped at 100 chunks for Round 1/2 and 8 chunks for the Chief Judge, with up to 3 claims and 300 characters of reasoning per brief passed to Hop 3)—preventing prompt bloat and keeping quote recall crisp.
+* **3-Hop Parallel Execution (Dual-Mode Schema):** Round 1 (`Bull`, `Bear`, `Risk Auditor`) and Round 2 (`Bull Rebuttal`, `Bear Rebuttal`) each run concurrently via `Promise.all()` with per-agent `try/catch` isolation before the Chief Judge rules in Hop 3. Offline snapshot runs use full citation schemas with verbatim verification and hydration; live single-stock shock runs use simplified reasoning schemas without nested citations to stay inside latency caps.
 * **Granular Partial Claim Stripping:** If an analyst emits 4 claims and 1 fails verbatim quote matching or numeric fidelity verification, `verifier.ts` strips **only that single invalid claim** and logs it rather than discarding the entire brief. Base-rate abstention (`0.45–0.55`) triggers only if surviving verified Tier-1/2 evidence drops below the minimum floor (`1` verified claim).
 * **Zero URL/Timestamp Hallucination:** Agents are structurally restricted to emitting `ref_id` and `quote` only. Deterministic server code hydrates `url`, `as_of_ist`, and `source_tier` directly from the verified chunk store and runs the **Compliance Linter** to strip prohibited advisory or promissory phrases (`"guaranteed"`, `"buy immediately"`, `"investment advice"`).
 
@@ -232,21 +228,20 @@ To keep every live judging test fast and well inside Vercel's `maxDuration = 60`
 
 ```mermaid
 flowchart TD
-    POST["POST /api/shock (runtime = 'nodejs', maxDuration = 60)"] --> GUARD["Abuse & Safety Guards<br/>Payload <= 25 KB | Mismatch-Only Origin Check<br/>(Allows curl/Postman) | Per-Instance IP Bucket"]
-    GUARD --> BASE["Load Immutable Baseline Snapshot<br/>(Default: Clean Baseline Evaluation;<br/>Optional stack_shocks=true)"]
+    POST["POST /api/shock (runtime = 'nodejs', maxDuration = 60)"] --> GUARD["Abuse & Safety Guards<br/>Payload <= 25 KB | Mismatch-Only Origin Check<br/>(Allows curl/Postman) | 40-RPM NIM Token Bucket"]
+    GUARD --> BASE["Load Immutable Baseline Snapshot<br/>(Clean Baseline Evaluation;<br/>Persisted Quant Table + Portfolio)"]
     BASE --> SAN["Deterministic-First Sanitizer (< 50ms)<br/>+ Fail-Closed 2.5s Check (Ambiguous Only)"]
 
     SAN -- "Prompt Injection /<br/>Unverified Rumour /<br/>Coordinated Hype" --> BR_Q["Branch A: Quarantined (<= 3s)<br/>0 Debate Calls | Fail-Closed Timeout<br/>Log to Quarantine Ledger (0% Weight Drift)"]
 
-    SAN -- "Verified Single-Stock Event<br/>(1 Valid .NS Ticker)" --> BR_S["Branch B: Single-Stock Re-Debate (<= 18s)<br/>Inject [SHOCK_hash_P1] into Ticker Chunks<br/>3-Hop Parallel Debate (6.0s Timeout / Hop; Typical 6-10s)"]
+    SAN -- "Verified Single-Stock Event<br/>(1 Valid .NS Ticker)" --> BR_S["Branch B: Single-Stock Re-Debate (<= 18s)<br/>Inject [SHOCK_hash_P1] into Ticker Chunks<br/>3-Hop Parallel Debate (6.0s Timeout / Hop; Typical 3.5-10s)"]
 
-    SAN -- "Verified Market-Wide Macro Event<br/>(e.g., RBI +50 bps Rate Hike)" --> BR_M1["Branch C: Macro Fast-Path (<= 25s)<br/>Hop 1: Single Merged Macro Verifier +<br/>bps Magnitude Extractor (4.5s Timeout)"]
+    SAN -- "Verified Market-Wide Macro Event<br/>(e.g., RBI +50 bps Rate Hike)" --> BR_M1["Branch C: Macro Fast-Path (<= 10s)<br/>1-Hop Merged Macro Verifier +<br/>bps Magnitude Extractor (4.5s Timeout)"]
 
-    BR_M1 --> BR_M2["Deterministic Macro-to-Sector Sensitivity Matrix<br/>Update Priors Across All 10-12 Watchlist Holdings"]
-    BR_M2 --> BR_M3["Hop 2: Parallel Delta Recalibration (6.0s Timeout)<br/>Run 1-Hop Recalibration on Top 2-3 Highest-Delta Stocks"]
+    BR_M1 --> BR_M2["Deterministic Macro-to-Sector Sensitivity Matrix<br/>Update Probabilities Across All 12 Watchlist Holdings"]
 
-    BR_S --> REBAL["portfolio.ts Deterministic Rebalancer<br/>Apply 1.0% Post-Shock No-Trade Band +<br/>Recompute Weights, Cash Reserve & Paper Trade Log"]
-    BR_M3 --> REBAL
+    BR_S --> REBAL["portfolio.ts Deterministic Rebalancer<br/>Recompute Whole Shares + 1.0% No-Trade Band Lock<br/>+ Reconciled Paper Trade Log"]
+    BR_M2 --> REBAL
 
     BR_Q --> RESP["Return Stateless JSON Response (0 Disk Writes)<br/>Before/After Diff + Paper Trade Log +<br/>Quarantine Delta + Live $0.00 Telemetry"]
     REBAL --> RESP
@@ -257,16 +252,16 @@ flowchart TD
 | Shock Branch | Serial LLM Hops | Per-Call Timeout | Typical Latency | Worst-Case SLA (Math Verified) |
 | --- | --- | --- | --- | --- |
 | **Branch A: Quarantined (Rumour / Injection)** | `0` (clear) or `1` (ambiguous, no retry) | `2.5s` fail-closed | `0.05s–1.2s` | At most `3.0s` (`50ms` deterministic + `2.5s` cap) |
-| **Branch B: Single-Stock Re-Debate** | `3` debate hops (+ optional `0–2.5s` check) | `6.0s` primary / `4.5s` failover | `6s–10s` | At most `18.0s` (1 hop failover `10.5s` + 2 normal hops `5.0s` + check `2.5s`) |
-| **Branch C: Macro Fast-Path (Top 2–3 Stocks)** | `2` (Merged Macro Verify/Extract + Delta Recalibration) | `4.5s` + `6.0s` (`4.5s` failover) | `9s–14s` | At most `25.0s` (both hops with 1 failover = `9.0s + 10.5s` + compute overhead) |
+| **Branch B: Single-Stock Re-Debate** | `3` debate hops (+ optional `0–2.5s` check) | `6.0s` primary / `6.0s` Tier-B | `3.5s–10s` | Nominal `<= 18.0s` (bounded well inside `maxDuration = 60` on retry/failover) |
+| **Branch C: Macro Fast-Path (All 12 Stocks)** | `1` (Merged Macro Verify/Extract, fail-closed) | `4.5s` primary / `4.5s` Tier-B | `0.5s–2.0s` | At most `10.0s` (primary `4.5s` + Tier-B `4.5s` + deterministic rebalance) |
 
 ### Diagram Walkthrough
 
-* **Judge-Friendly Security Guard:** `/api/shock` enforces a `25 KB` payload ceiling, per-instance IP token bucket, and **mismatch-only Origin validation**—rejecting cross-site browser requests whose `Origin` header does not match `Host`, while cleanly allowing direct non-browser judging tests via `curl`, Postman, or automated evaluation scripts.
+* **Judge-Friendly Security Guard:** `/api/shock` enforces a `25 KB` payload ceiling, a process-wide 40-RPM NIM token bucket, and **mismatch-only Origin validation**—rejecting cross-site browser requests whose `Origin` header does not match `Host`, while cleanly allowing direct non-browser judging tests via `curl`, Postman, or automated evaluation scripts.
 * **Stateless Clean-Baseline Default:** By default, `/api/shock` evaluates against the immutable baseline snapshot (`data/processed/`) with zero disk writes. If a judge runs Shock #1 (RBI Rate Hike) followed immediately by Shock #2 (Fake Fraud Claim) without clicking Reset, weights never accidentally double-count.
 * **Branch A (Blocked in at most `3.0s`):** Deterministic rules catch overt injections and rumours in under `50ms`. Ambiguous items run a single `2.5s` fail-closed LLM check with no retry, making the `<= 3s` SLA mathematically airtight.
 * **Branch B (Single-Stock in at most `18.0s`):** Tags `[SHOCK_<hash>_P1]`, runs the unified 3-hop parallel debate (`6.0s` per hop) on the target `.NS` stock, verifies the shock citation through `verifier.ts`, and deterministically rebalances the portfolio.
-* **Branch C (Macro Fast-Path in at most `25.0s`):** Merges macro credibility verification and basis-point magnitude extraction into **1 single fast LLM call** (`4.5s` timeout), propagates deterministically across all 10–12 stocks via the Macro-to-Sector Sensitivity Matrix, and runs **1** parallel Delta Recalibration hop (`6.0s` timeout) on only the top 2–3 most affected holdings—finishing in **2 serial hops** well below Vercel's `60s` limit.
+* **Branch C (Macro Fast-Path in at most `10.0s`):** Merges macro credibility verification and basis-point magnitude extraction into **1 fast LLM call** (`4.5s` timeout, fail-closed to quarantine if NIM Tier C is reached), then propagates deterministically across all 12 holdings via `MACRO_SECTOR_SENSITIVITY` and runs the rebalancer directly—finishing in **1 serial hop** well below Vercel's `60s` limit.
 
 ---
 
@@ -286,7 +281,7 @@ flowchart LR
     PARSE -- "Schema Mismatch" --> REP["Max 1 Lightweight Repair Retry<br/>(Pass Zod Error Back to Model)"]
     REP -- "Valid JSON" --> OK
 
-    PRI -- "Timeout / 429 / 5xx" --> SEC["Tier B: Secondary Fast NIM Model<br/>(Nemotron 3.5 Lightning)<br/>(AbortController: 4.5s Live / 15s Offline)"]
+    PRI -- "Timeout / 429 / 5xx" --> SEC["Tier B: Secondary Fast NIM Model<br/>(Nemotron 3.5 Lightning)<br/>(Reuses Role Timeout: 4.5-6.0s Live / 12-20s Offline)"]
     REP -- "Still Malformed" --> SEC
 
     SEC -- "Valid JSON" --> OK_B["Return Typed Output<br/>(telemetry.fallback_triggered = true)"]
@@ -298,10 +293,11 @@ flowchart LR
 
 | Pipeline Role | Offline Snapshot Build (`mode: 'offline'`) | Live Judging Runtime (`mode: 'live'`) | Temp | Offline Timeout | Live Timeout |
 | --- | --- | --- | --- | --- | --- |
-| **Ambiguous Credibility Classifier** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.0` | `10.0s` | `2.5s` (fail-closed) |
-| **Merged Macro Verifier & Extractor** | N/A | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | N/A | `4.5s` |
-| **Bull, Bear & Risk Auditor (R1 & R2)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.2` | `15.0s` | `6.0s` |
-| **Chief Judge & Delta Recalibrator** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | `30.0s` | `6.0s` |
+| **Ambiguous Credibility Classifier (`sanitizer`)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.0` | `10.0s` | `2.5s` (fail-closed) |
+| **Macro Verifier (`macro_verifier`)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | `12.0s` | `4.5s` |
+| **Bull, Bear & Risk Auditor (`debate`, R1 & R2)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.2` | `15.0s` | `6.0s` |
+| **Chief Judge — Live (`live_judge`)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | `15.0s` | `6.0s` |
+| **Chief Judge — Offline (`offline_judge`)** | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` | `0.1` | `20.0s` | `15.0s` |
 
 ### Diagram Walkthrough
 
@@ -324,21 +320,20 @@ flowchart LR
     CAPS --> CB{"Drawdown Circuit<br/>Breaker Check<br/>(Simulated DD <= -10%?)"}
 
     CB -- "Normal Regime" --> CASH_N["Dynamic Cash Reserve<br/>5% to 35%<br/>(Scales Up When Conviction Drops)"]
-    CB -- "Circuit Breaker Active" --> CASH_D["Defensive Cash Reserve<br/>Auto-Expand Up to 50%<br/>(Proportional Equity De-Risking)"]
+    CB -- "Circuit Breaker Active" --> CASH_D["Defensive Cash Reserve<br/>+15% Buffer (Capped at 50%)<br/>(Re-Sized Equity Slice)"]
 
-    CASH_N --> MODE{"Initial Build or<br/>Post-Shock Rebalance?"}
-    CASH_D --> MODE
+    CASH_N --> SHARES["Rs 10,00,000 Whole-Share Solver<br/>Floor(Target Rs / Live Price)<br/>Sweep Residual Rupees into Cash"]
+    CASH_D --> SHARES
 
-    MODE -- "Initial Baseline Build" --> SHARES["Rs 10,00,000 Whole-Share Solver<br/>Floor(Target Rs / Live Price)<br/>Sweep Residual Rupees into Cash"]
-    MODE -- "Post-Shock Rebalance" --> BAND["Apply 1.0% No-Trade Band Filter<br/>+ 15 bps Simulated Friction"] --> SHARES
-
-    SHARES --> LOG["Outputs (portfolio.json):<br/>1. Holdings Table (Shares, Rs, Weight)<br/>2. Simulated Paper Trade Log (BUY/TRIM/HOLD)<br/>3. Stress Tests (+100 bps RBI | -15% Sector Crash)<br/>4. 1Y Walk-Forward Sharpe & Max Drawdown"]
+    SHARES --> MODE{"Initial Build or<br/>Post-Shock Rebalance?"}
+    MODE -- "Initial Baseline Build" --> LOG["Outputs (portfolio.json):<br/>1. Holdings Table (Shares, Rs, Weight)<br/>2. Simulated Paper Trade Log (BUY/TRIM/HOLD)<br/>3. Stress Tests (+100 bps RBI | -15% Sector Crash)<br/>4. 1Y Walk-Forward Sharpe & Max Drawdown"]
+    MODE -- "Post-Shock Rebalance" --> BAND["Apply 1.0% No-Trade Band Lock<br/>(If Caps & Cash Hold) + 15 bps Friction"] --> LOG
 ```
 
 ### Diagram Walkthrough
 
 * **Iterative Cap Enforcement:** Raw conviction/inverse-volatility weights pass through a deterministic water-filling loop enforcing single-stock weight at most `12%` and sector exposure at most `25%` while keeping weights summing to `100%`.
-* **Dynamic & Circuit-Breaker Cash Buffer:** Holds `5%–35%` cash in normal regimes and automatically expands cash up to `50%` when the `-10%` drawdown circuit breaker activates during stress or walk-forward backtest simulations.
+* **Dynamic & Circuit-Breaker Cash Buffer:** Holds `5%–35%` cash in normal regimes and automatically adds a `+15%` cash buffer (capped at `50%`) when the `-10%` drawdown circuit breaker activates during stress or walk-forward backtest simulations.
 * **Post-Shock-Only No-Trade Band:** The `1.0%` minimum weight-delta filter applies strictly when rebalancing an existing portfolio after a live Market Shock (suppressing micro-churn), never during initial baseline construction from ₹10,00,000 cash.
 * **Whole-Share Indian Retail Realism:** Target weights convert into integer NSE share quantities against live/last-close prices on a **₹10,00,000** capital base, sweeping residual rupees cleanly into `cash_reserve_inr` and recording explicit `SIMULATED_BUY / SIMULATED_TRIM / HOLD` entries in `paper_trade_log`.
 
@@ -362,10 +357,10 @@ flowchart BT
     AG["src/lib/agents.ts"]
 
     CLI_S["scripts/smoke-test.ts<br/>(Pre-Build Live Ticker & NIM Check)"]
-    CLI_B["scripts/build-snapshot.ts<br/>(Offline Batch + Resumable Cache)"]
+    CLI_B["scripts/build-snapshot.ts<br/>(Offline Batch Snapshot Builder)"]
     CLI_V["scripts/verify.ts<br/>(In-Memory Pre-Push Gate < 5s)"]
     API["src/app/api/*<br/>(shock | ticker | refresh | chunks)"]
-    UI["src/app/page.tsx & src/components/*<br/>(Monochrome Dashboard UI)"]
+    UI["src/app/* (5 Routes) & src/components/*<br/>(Brand Kit Dashboard UI)"]
 
     SCH --> MD & SAN & NIM & VER & PORT & ST & AG
     WL --> MD & PORT & AG & ST
@@ -383,7 +378,7 @@ flowchart BT
 ### Diagram Walkthrough
 
 * **Single Schema Spine & Static Allowlist:** `src/lib/schemas.ts` sits at the bottom of the dependency tree with zero internal imports, while `src/lib/watchlist.ts` exports the static `WATCHLIST_TICKERS` `Set` consumed by `storage.ts` to prevent path traversal on dynamic chunk lookups.
-* **Zero Next.js Imports in `src/lib/`:** No file under `src/lib/` imports from `next/*`, `react`, or `src/app/`. All CLI scripts (`smoke-test.ts`, `build-snapshot.ts` with local gitignored checkpointing under `data/cache/<TICKER>.json`, and `verify.ts`) run directly via `tsx` without booting Next.js.
+* **Zero Next.js Imports in `src/lib/`:** No file under `src/lib/` imports from `next/*`, `react`, or `src/app/`. All CLI scripts (`smoke-test.ts`, `build-snapshot.ts`, and `verify.ts`) run directly via `tsx` without booting Next.js.
 
 ### Production Serverless Pinning, File Tracing & Path-Traversal Guard
 
@@ -397,9 +392,9 @@ export const maxDuration = 60;
 
 ```ts
 // next.config.ts
-const nextConfig = {
+const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
-    '/api/**/*': ['./data/processed/**/*'],
+    '/**/*': ['./data/processed/**/*'],
   },
 };
 ```
@@ -421,14 +416,14 @@ if (!WATCHLIST_TICKERS.has(ticker)) {
 | --- | --- | --- | --- |
 | `src/` (App, `lib/`, Custom Monochrome CSS) | Yes | `~400 KB` | Application code, API routes, pure domain modules. |
 | `docs/` (Spec & Runbook Files) | Yes | `~250 KB` | Architecture, PRD, disclosures, benchmarks, runbooks. |
-| `data/processed/{forecasts,portfolio,quarantine-ledger,data-sources}.json` | Yes | `~190 KB` | Compact baselines rendered immediately on page load (`0` LLM calls). |
-| `data/processed/chunks/<TICKER>.json` (10–12 files) | Yes | `~550 KB` | Real verbatim Tier-1 filing excerpts loaded lazily via `/api/chunks/[ticker]`. |
-| `data/cache/`, `node_modules/`, `.next/`, `.env*` | **No (`.gitignore`)** | `0 KB` in Git | Resumable batch cache, dependencies, build output, API keys. |
-| **Total GitHub Repo Size** | — | **`~1.4 MB`** | Safely below the **10 MB** hygiene ceiling. |
+| `data/processed/{forecasts,portfolio,quarantine-ledger,data-sources}.json` | Yes | `~28 KB total` | Compact baselines (including persisted `quant[]`) rendered immediately (`0` LLM calls). |
+| `data/processed/chunks/<TICKER>.json` (12 files) | Yes | `(included above)` | 2 indexed tickers (6 SHA-256 Tier-1 excerpts) + 10 empty placeholders loaded via `/api/chunks/[ticker]`. |
+| `data/cache/`, `node_modules/`, `.next/`, `.env*` | **No (`.gitignore`)** | `0 KB` in Git | Local cache, dependencies, build output, API keys. |
+| **Total GitHub Repo Size** | — | **`~0.7 MB`** | Safely below the **10 MB** hygiene ceiling. |
 
 ### 10.2 Public Endpoint Protection & Live Telemetry Envelope
 
-* **Serverless Abuse Guards (`/api/shock`, `/api/ticker`, `/api/chunks/[ticker]`):** Server-side-only `NVIDIA_API_KEY`, hard JSON payload cap of `25 KB`, static `WATCHLIST_TICKERS` `Set` guard on `/api/chunks/[ticker]`, strict `.NS` ticker regex allowlist (`^[A-Z0-9&-]{1,20}\.NS$`) on `/api/ticker`, **mismatch-only `Origin` validation** (blocks cross-site browser abuse while permitting judge `curl`/Postman tests), and a best-effort **per-instance in-memory IP token bucket** (documented transparently as per-instance across serverless cold starts to stay `$0.00` without external Redis).
+* **Serverless Abuse Guards (`/api/shock`, `/api/ticker`, `/api/chunks/[ticker]`):** Server-side-only `NVIDIA_API_KEY`, hard JSON payload cap of `25 KB`, static `WATCHLIST_TICKERS` `Set` guard on `/api/chunks/[ticker]`, strict `.NS` ticker regex allowlist (`^[A-Z0-9&-]{1,20}\.NS$`) on `/api/ticker`, **mismatch-only `Origin` validation** (blocks cross-site browser abuse while permitting judge `curl`/Postman tests), and a process-wide **40-RPM NVIDIA NIM token bucket** in `src/lib/nim.ts` (per serverless instance to stay `$0.00` without external Redis).
 * **Standard Live Telemetry Envelope:** Returned by `/api/shock`, `/api/ticker`, and `/api/refresh` and surfaced in the dashboard footer to verify the **10% Engineering: Design & Cost** criterion:
 
 ```json
@@ -444,11 +439,11 @@ if (!WATCHLIST_TICKERS.has(ticker)) {
 
 ### 10.3 Automated Pre-Push Verification Harness (`npm run verify`)
 
-`scripts/verify.ts` executes entirely **in-memory via pure `src/lib/` module imports** (zero disk writes and no running `localhost:3000` server required) in under 5 seconds prior to every Git push and asserts:
+The pre-push gate combines `npm run verify` (`scripts/verify.ts`: repo hygiene, schemas, baseline invariants, disclosures, chunk presence) and `npm test` (`scripts/test-{schemas,sanitizer,verifier,portfolio}.ts`: sanitizer shock archetypes, Tier-3 zero false positives, verifier rules, and rebalance checks), running offline with zero disk writes:
 
 1. Single Git branch (`main` only), all commits timestamped after 6:00 PM IST on 9 December 2026, total repo size under `10 MB`, and zero `.env` files or API secrets staged.
 2. `README.md` and `data/processed/data-sources.json` list all market data sources, AI models, and AI coding assistants.
-3. Every watchlist chunk file contains real verbatim passages with verifiable URLs and dates; `forecasts.json` passes with **0 uncited claims**, **0 numeric fidelity mismatches**, and **100% server-hydrated URLs/timestamps**.
+3. All 12 watchlist chunk files are present (indexed tickers `RELIANCE.NS` and `TCS.NS` carry 6 verbatim SHA-256-hashed Tier-1 passages with official URLs; the remaining 10 remain empty placeholders labelled `INSUFFICIENT_VERIFIED_EVIDENCE`); `forecasts.json` passes with **0 uncited claims** and **100% server-hydrated URLs/timestamps**.
 4. `portfolio.json` satisfies all invariants (`max_stock <= 12%`, `max_sector <= 25%`, `cash_reserve_pct` within `5%–35%` normal or at most `50%` under circuit breaker, ₹10,00,000 whole-share reconciliation, weights summing to `100%`).
 5. Compliance linter reports **0 prohibited advisory/promissory phrases**.
 6. In-memory sanitizer and shock unit suite passes **3/3 Market Shock archetypes** (verified RBI rate hike, untagged fake fraud rumour, stealth prompt injection) plus **0 false positives** on syndicated Tier-3 wire news, and `quarantine-ledger.json` ships non-empty on baseline load.
@@ -470,14 +465,14 @@ if (!WATCHLIST_TICKERS.has(ticker)) {
 ThesisGuard/
 ├── docs/                                # Architecture, PRD, compliance, & runbook docs
 ├── data/
-│   ├── processed/                       # Committed compact baselines (~1.4 MB total repo)
+│   ├── processed/                       # Committed compact baselines (~28 KB total)
 │   │   ├── forecasts.json
 │   │   ├── portfolio.json
 │   │   ├── quarantine-ledger.json       # Pre-seeded with baseline adversarial interceptions
 │   │   ├── data-sources.json
 │   │   └── chunks/                      # Real verbatim Tier-1 filing excerpts per ticker
 │   │       └── RELIANCE.NS.json ...
-│   └── cache/                           # Gitignored resumable batch checkpoints
+│   └── cache/                           # Gitignored local cache directory
 ├── scripts/
 │   ├── smoke-test.ts                    # Pre-build live yahoo-finance2 + NVIDIA NIM smoke test
 │   ├── build-snapshot.ts                # CLI snapshot builder (imports src/lib/*)
@@ -485,24 +480,35 @@ ThesisGuard/
 ├── src/
 │   ├── lib/                             # Pure framework-agnostic TypeScript modules (zero React/Next imports)
 │   │   ├── schemas.ts                   # Canonical Zod schemas & TypeScript types
-│   │   ├── watchlist.ts                 # Core 10-12 Nifty 50 tickers Set (incl. MARUTI.NS) & macro matrix
-│   │   ├── market-data.ts               # Hybrid Yahoo/NSE/RSS fetch, TTL cache, adjclose quant engine
+│   │   ├── watchlist.ts                 # Core 12 Nifty 50 tickers Set (incl. MARUTI.NS) & macro matrix
+│   │   ├── market-data.ts               # Hybrid Yahoo fetch, 5m bucketed cache, adjclose quant engine
 │   │   ├── sanitizer.ts                 # Deterministic-first firewall, fail-closed classifier, hype detector
 │   │   ├── nim.ts                       # 40-RPM queue, mode-aware timeouts (live/offline), Zod repair, fallback
-│   │   ├── agents.ts                    # Parallel 2-round cross-examination & Macro Fast-Path
+│   │   ├── agents.ts                    # Parallel 2-round cross-examination & 1-hop Macro Fast-Path
 │   │   ├── verifier.ts                  # Verbatim quote + numeric check, server hydration, compliance linter
 │   │   ├── portfolio.ts                 # Rs 10L long-only allocator, circuit breaker, Paper Trade Log, stress tests
-│   │   └── storage.ts                   # Read-only loader for data/processed/* & allowlisted chunk reader
+│   │   ├── storage.ts                   # Read-only loader for data/processed/* & allowlisted chunk reader
+│   │   ├── baseline-loader.ts           # Server loader bundling immutable baselines for RootLayout
+│   │   ├── time.ts                      # Leaf IST timestamp & NSE market-hours helper
+│   │   └── format.ts                    # INR, Lakh/Crore, and IST display formatting
 │   ├── app/
-│   │   ├── layout.tsx                   # Global monochrome layout & persistent educational disclaimer banner
-│   │   ├── page.tsx                     # Server-rendered initial baseline dashboard (0 LLM calls)
-│   │   ├── globals.css                  # Pure black-and-white high-contrast custom CSS
+│   │   ├── layout.tsx                   # Loads baseline once & wraps shared AppShell provider
+│   │   ├── loading.tsx                  # Route-transition Brand Kit ShieldLoader
+│   │   ├── icon.svg                     # Shield favicon
+│   │   ├── page.tsx                     # / — KPI strip, Forecast Card + Citation Drawer, watchlist
+│   │   ├── portfolio/page.tsx           # /portfolio — Rs 10L holdings, caps, stress tests, trade log
+│   │   ├── shock/page.tsx               # /shock — Live Market Shock console & Before/After diffs
+│   │   ├── quarantine/page.tsx          # /quarantine — Seeded + live quarantine ledger (0% drift)
+│   │   ├── sandbox/page.tsx             # /sandbox — Isolated ad-hoc .NS ticker analysis
+│   │   ├── globals.css                  # Default starter stylesheet (layout imports thesisguard.css)
 │   │   └── api/
 │   │       ├── shock/route.ts           # Stateless live Market Shock endpoint (nodejs, 60s)
 │   │       ├── ticker/route.ts          # Isolated on-demand .NS ticker sandbox (nodejs, 60s)
-│   │       ├── refresh/route.ts         # TTL-cached live quote & RSS refresh (nodejs, 60s)
+│   │       ├── refresh/route.ts         # TTL-cached live ^NSEI benchmark refresh (nodejs, 60s)
 │   │       └── chunks/[ticker]/route.ts # Allowlisted on-demand citation passage reader (nodejs)
-│   └── components/                      # Client interactive dashboard panels
+│   ├── styles/
+│   │   └── thesisguard.css              # Brand Kit custom CSS (--tg-* tokens & mobile queries)
+│   └── components/                      # AppShell, ForecastTable, PortfolioPanel, ShockConsole, brand/
 ├── next.config.ts                       # outputFileTracingIncludes for data/processed/**
 ├── package.json
 └── README.md                            # Setup, deployed URL, data sources, AI disclosures, disclaimers
