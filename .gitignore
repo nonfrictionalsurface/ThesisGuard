@@ -6,6 +6,10 @@
 !.env.example
 /data/cache
 *.log
+*.tsbuildinfo
 npm-debug.log*
 .DS_Store
 Thumbs.db
+_*-audit.txt
+_*-debug.txt
+_ui-context-dump.txt

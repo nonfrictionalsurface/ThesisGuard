@@ -1,6 +1,5 @@
 // ThesisGuard - scripts/generate-baseline.ts
 // Round 1 baseline generator. Real market data + real portfolio.
-// Spec: docs/01 §FR-10 (machine-readable outputs), docs/13 §9 (data/processed layout).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,24 +20,20 @@ function writeJson(rel: string, data: unknown) {
   ensureDir(path.dirname(full));
   fs.writeFileSync(full, JSON.stringify(data, null, 0), 'utf8');
   const kb = (fs.statSync(full).size / 1024).toFixed(1);
-  console.log(`  WROTE ${rel} (${kb} KB)`);
+  console.log('  WROTE ' + rel + ' (' + kb + ' KB)');
 }
 
 async function main() {
   console.log('=== ThesisGuard baseline generator ===\n');
-  console.log('Fetching real live Yahoo data for 12 tickers + ^NSEI...');
+  const { benchmark, quant, historicalDailyReturns, errors } = await computeAllQuantTables();
+  console.log('  Benchmark: ' + benchmark.last_price + ' (' + benchmark.return_1y_pct + '% 1Y)\n');
 
-  const { benchmark, quant, errors } = await computeAllQuantTables();
-  console.log(`  Benchmark: ${benchmark.last_price} (${benchmark.return_1y_pct}% 1Y)\n`);
-
-  if (errors.length > 0) {
-    console.log(`  WARN: ${errors.length} tickers failed:`);
-    for (const e of errors) console.log(`    ${e.ticker}: ${e.error}`);
+  if (errors.length > 0 || quant.length < WATCHLIST.length) {
+    console.error('  ABORT: fetched ' + quant.length + '/' + WATCHLIST.length + ' tickers.');
+    for (const e of errors) console.error('    ' + e.ticker + ': ' + e.error);
+    process.exit(1);
   }
 
-  console.log(`Building baseline forecasts (${quant.length} tickers)...`);
-
-  // Real quant_prior, honest INSUFFICIENT status, delta=0, no citations yet
   const forecasts = quant.map((q) => {
     const pulled = Math.max(CONSTANTS.BASE_RATE_PULL_MIN, Math.min(CONSTANTS.BASE_RATE_PULL_MAX, q.quant_prior));
     return {
@@ -55,24 +50,20 @@ async function main() {
       evidence_status: 'INSUFFICIENT_VERIFIED_EVIDENCE' as const,
       media_sentiment: 'NEUTRAL' as const,
       social_noise_flag: 'CLEAN' as const,
-      thesis_summary: `Quantitative baseline: ${q.ticker} shows ${q.return_1y_pct.toFixed(2)}% 1-year return, ${q.volatility_annualized_pct.toFixed(2)}% annualized volatility, Sharpe ${q.sharpe_1y.toFixed(2)}, and max drawdown ${q.max_drawdown_1y_pct.toFixed(2)}%. Multi-agent synthesis deferred to Round 2.`,
-      plain_language_summary: `${q.ticker} has moved ${q.return_1y_pct > 0 ? 'up' : 'down'} ${Math.abs(q.return_1y_pct).toFixed(1)}% over the past year. Its price swings by about ${q.volatility_annualized_pct.toFixed(0)}% annually. Detailed filing-based thesis pending Round 2.`,
-      downside_risk: `Largest 1-year peak-to-trough decline was ${q.max_drawdown_1y_pct.toFixed(2)}%.`,
+      thesis_summary: 'Quantitative baseline: ' + q.ticker + ' shows ' + q.return_1y_pct.toFixed(2) + '% 1-year return, ' + q.volatility_annualized_pct.toFixed(2) + '% annualized volatility, Sharpe ' + q.sharpe_1y.toFixed(2) + ', and max drawdown ' + q.max_drawdown_1y_pct.toFixed(2) + '%.',
+      plain_language_summary: q.ticker + ' has moved ' + (q.return_1y_pct > 0 ? 'up' : 'down') + ' ' + Math.abs(q.return_1y_pct).toFixed(1) + '% over the past year. Its price swings by about ' + q.volatility_annualized_pct.toFixed(0) + '% annually.',
+      downside_risk: 'Largest 1-year peak-to-trough decline was ' + q.max_drawdown_1y_pct.toFixed(2) + '%.',
       citations: [] as { ref_id: string; quote: string; source_tier: number; as_of_ist: string; url: string }[],
     };
   });
 
-  console.log(`Building Rs 10L portfolio from ${forecasts.length} forecasts...`);
   const portfolio = buildPortfolio({
     forecasts: forecasts as any,
     quant,
+    historicalDailyReturns,
     mode: 'initial',
   });
-  console.log(`  ${portfolio.holdings.length} holdings, cash ${portfolio.cash_reserve_pct}%`);
-  console.log(`  Max stock ${Math.max(...portfolio.holdings.map((h) => h.weight_pct)).toFixed(2)}%`);
-  console.log(`  Max sector ${Math.max(...(Object.values(portfolio.sector_weights) as number[])).toFixed(2)}%\n`);
 
-  // Seeded quarantine ledger (3 entries — satisfies verify check 8 non-empty)
   const ledger = {
     version: '1.0.0',
     generated_at_ist: nowIST(),
@@ -107,9 +98,8 @@ async function main() {
     ],
   };
 
-  // Data sources manifest
   const dataSources = {
-    version: '1.0.0',
+    version: '1.0.1',
     generated_at_ist: nowIST(),
     market_data: [
       { id: 'YAHOO_FINANCE', name: 'Yahoo Finance', url: 'https://finance.yahoo.com', tier: 1, usage: 'OHLCV adjclose, ^NSEI benchmark, live quotes', provider_terms_note: 'Unofficial wrapper; personal/non-commercial use' },
@@ -118,14 +108,14 @@ async function main() {
         name: f.name,
         url: f.url,
         tier: f.tier,
-        usage: 'Headline headlines via RSS',
+        usage: f.tier === 1 ? 'Official RBI press releases via RSS' : 'Market headlines via RSS',
         provider_terms_note: f.tier === 1 ? 'Official RBI public press release feed' : 'Public financial news RSS; syndicated wire content deduplicated',
       })),
     ],
     ai_models: [
       { id: 'nvidia/nemotron-3.5-bolt-e4b', role: 'sanitizer', provider: 'NVIDIA NIM' },
       { id: 'nvidia/nemotron-3.5-bolt-e4b', role: 'macro_verifier', provider: 'NVIDIA NIM' },
-      { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', role: 'debate', provider: 'NVIDIA NIM' },
+      { id: 'nvidia/nemotron-3.5-bolt-e4b', role: 'debate', provider: 'NVIDIA NIM' },
       { id: 'nvidia/nemotron-3.5-bolt-e4b', role: 'live_judge', provider: 'NVIDIA NIM' },
       { id: 'nvidia/nemotron-3.5-bolt-e4b', role: 'offline_judge', provider: 'NVIDIA NIM' },
     ],
@@ -134,32 +124,28 @@ async function main() {
       { name: 'Gemini', role_description: 'Code generation and debugging assistance' },
     ],
     excluded_sources: [
-      { name: 'Upstox Personal API', reason: 'Personal-use-only redistribution terms; excluded from hosted multi-user deployment per docs/01 §3.2' },
+      { name: 'Upstox Personal API', reason: 'Personal-use-only redistribution terms; excluded from hosted multi-user deployment per docs/01 \u00A73.2' },
     ],
   };
 
-  console.log('Writing data/processed/*.json...\n');
   writeJson('forecasts.json', {
     version: '1.0.0',
     generated_at_ist: nowIST(),
-    baseline_type: 'Round1 - real quant data, placeholder thesis text, INSUFFICIENT evidence_status',
+    baseline_type: 'Round1 - real quant data, INSUFFICIENT evidence_status',
     benchmark,
+    quant,
     forecasts,
   });
   writeJson('portfolio.json', portfolio);
   writeJson('quarantine-ledger.json', ledger);
   writeJson('data-sources.json', dataSources);
 
-  // Chunks directory (empty placeholders for all 12 — verify.ts expects the dir to exist)
   ensureDir(path.join(OUT_DIR, 'chunks'));
   for (const w of WATCHLIST) {
-    const chunkFile = path.join(OUT_DIR, 'chunks', `${w.ticker}.json`);
+    const chunkFile = path.join(OUT_DIR, 'chunks', w.ticker + '.json');
     fs.writeFileSync(chunkFile, JSON.stringify({ ticker: w.ticker, generated_at_ist: nowIST(), chunks: [] }, null, 0), 'utf8');
   }
-  console.log(`  WROTE chunks/<TICKER>.json (12 empty placeholders)\n`);
-
   console.log('=== Baseline generated successfully ===');
-  console.log(`Next: npm run verify`);
 }
 
 main().catch((e) => {

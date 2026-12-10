@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { ShockRequestSchema, Forecast, Portfolio, QuantTable, Citation } from '@/lib/schemas';
+import { WATCHLIST_TICKERS } from '@/lib/watchlist';
 import { sanitize } from '@/lib/sanitizer';
 import { makeAmbiguousClassifier } from '@/lib/nim';
 import { runMacroShock, runSingleStockShock } from '@/lib/agents';
@@ -54,25 +55,36 @@ export async function POST(req: NextRequest) {
       classifier_timeout_ms: 2500,
     });
 
-    const baselineFile = loadJson<{ benchmark?: any; forecasts: Forecast[] }>('forecasts.json');
+    const baselineFile = loadJson<{ benchmark?: any; quant?: QuantTable[]; forecasts: Forecast[] }>('forecasts.json');
     const baselineForecasts = baselineFile.forecasts;
     const baselinePortfolio = loadJson<Portfolio>('portfolio.json');
+    const persistedQuantMap = new Map<string, QuantTable>((baselineFile.quant ?? []).map((q) => [q.ticker, q]));
 
-    const quantTables: QuantTable[] = baselineForecasts.map((f) => ({
-      ticker: f.ticker,
-      sector: f.sector,
-      as_of_ist: f.as_of_ist,
-      market_status: f.market_status,
-      last_price_inr: baselinePortfolio.holdings.find((h) => h.ticker === f.ticker)?.price_inr || 100,
-      return_1y_pct: 0,
-      return_4w_pct: 0,
-      return_12w_pct: 0,
-      volatility_annualized_pct: 20,
-      beta_vs_nsei: 1,
-      sharpe_1y: 0,
-      max_drawdown_1y_pct: -10,
-      quant_prior: f.quant_prior,
-    }));
+    const quantTables: QuantTable[] = baselineForecasts.map((f) => {
+      const holdingPrice = baselinePortfolio.holdings.find((h) => h.ticker === f.ticker)?.price_inr;
+      const saved = persistedQuantMap.get(f.ticker);
+      if (saved) {
+        return {
+          ...saved,
+          last_price_inr: holdingPrice ?? saved.last_price_inr,
+        };
+      }
+      return {
+        ticker: f.ticker,
+        sector: f.sector,
+        as_of_ist: f.as_of_ist,
+        market_status: f.market_status,
+        last_price_inr: holdingPrice || 100,
+        return_1y_pct: 0,
+        return_4w_pct: 0,
+        return_12w_pct: 0,
+        volatility_annualized_pct: 20,
+        beta_vs_nsei: 1,
+        sharpe_1y: 0,
+        max_drawdown_1y_pct: -10,
+        quant_prior: f.quant_prior,
+      };
+    });
 
     const benchmark = baselineFile.benchmark ?? {
       ticker: '^NSEI' as const,
@@ -122,8 +134,20 @@ export async function POST(req: NextRequest) {
     }
 
     // Branch B / C: Clean
-    const tickerMatch = content.match(/\b[A-Z0-9&-]{1,20}\.NS\b/);
-    const resolvedTicker = target_ticker || tickerMatch?.[0] || null;
+    const tickerMatches = content.match(/\b[A-Z0-9&-]{1,20}\.NS\b/g) ?? [];
+    const watchlistHit = tickerMatches.find((t) => WATCHLIST_TICKERS.has(t)) ?? null;
+    const resolvedTicker = target_ticker || watchlistHit || tickerMatches[0] || null;
+
+    if (resolvedTicker && !WATCHLIST_TICKERS.has(resolvedTicker)) {
+      return NextResponse.json(
+        {
+          error: 'Ticker outside core watchlist',
+          details: resolvedTicker + ' is not in the 12-stock core watchlist. Use /sandbox for isolated analysis (0% portfolio mutation).',
+        },
+        { status: 400 }
+      );
+    }
+
     const newForecasts = [...baselineForecasts];
     const affectedList: Array<{ ticker: string; old_p: number; new_p: number }> = [];
     const shockCitations: Citation[] = [];
@@ -134,52 +158,54 @@ export async function POST(req: NextRequest) {
     const shockId = '[SHOCK_' + Date.now().toString(16).slice(-4) + '_P1]';
 
     if (resolvedTicker) {
-      const targetQuant = quantTables.find((q) => q.ticker === resolvedTicker);
-      const targetForecast = baselineForecasts.find((f) => f.ticker === resolvedTicker);
+      const targetQuant = quantTables.find((q) => q.ticker === resolvedTicker)!;
+      const targetForecast = baselineForecasts.find((f) => f.ticker === resolvedTicker)!;
+      const resolvedTier: 1 | 2 | 3 =
+        sanitization.classified_tier === 1 ? 1 : sanitization.classified_tier === 2 ? 2 : 3;
 
-      if (targetQuant && targetForecast) {
-        const injectedChunk: any = {
-          chunk_id: shockId,
-          ticker: resolvedTicker,
-          source_tier: sanitization.classified_tier === 1 ? 1 : 3,
-          doc_type: 'SHOCK',
-          doc_id: 'LIVE',
-          quote: sanitization.content.slice(0, 800),
-          url: 'https://www.nseindia.com/',
-          as_of_ist: stamp,
-          para: 1,
-          hash_sha256: 'a'.repeat(64),
-        };
+      const injectedChunk: any = {
+        chunk_id: shockId,
+        ticker: resolvedTicker,
+        source_tier: resolvedTier,
+        doc_type: 'SHOCK',
+        doc_id: 'LIVE',
+        quote: sanitization.content.slice(0, 800),
+        url: 'https://www.nseindia.com/',
+        as_of_ist: stamp,
+        para: 1,
+        hash_sha256: 'a'.repeat(64),
+      };
 
-        const baseChunks = loadChunks(resolvedTicker);
-        const shockResult = await runSingleStockShock({
-          ticker: resolvedTicker,
-          injected_chunk: injectedChunk,
-          base_chunks: baseChunks,
-          quant: targetQuant,
-          benchmark,
-          mode: 'live',
-        });
+      const baseChunks = loadChunks(resolvedTicker);
+      const shockResult = await runSingleStockShock({
+        ticker: resolvedTicker,
+        injected_chunk: injectedChunk,
+        base_chunks: baseChunks,
+        quant: targetQuant,
+        benchmark,
+        mode: 'live',
+        baseline_probability: targetForecast.probability_beat_index,
+        baseline_verified: targetForecast.evidence_status === 'VERIFIED',
+      });
 
-        for (const m of shockResult.telemetry.models_invoked) modelsSet.add(m);
-        apiCalls += shockResult.telemetry.api_calls;
-        if (shockResult.telemetry.fallback_triggered) fallbackTriggered = true;
+      for (const m of shockResult.telemetry.models_invoked) modelsSet.add(m);
+      apiCalls += shockResult.telemetry.api_calls;
+      if (shockResult.telemetry.fallback_triggered) fallbackTriggered = true;
 
-        const idx = newForecasts.findIndex((f) => f.ticker === resolvedTicker);
-        newForecasts[idx] = shockResult.forecast;
-        affectedList.push({
-          ticker: resolvedTicker,
-          old_p: targetForecast.probability_beat_index,
-          new_p: shockResult.forecast.probability_beat_index,
-        });
-        shockCitations.push({
-          ref_id: shockId,
-          quote: sanitization.content.slice(0, 240),
-          source_tier: sanitization.classified_tier === 1 ? 1 : 3,
-          as_of_ist: stamp,
-          url: 'https://www.nseindia.com/',
-        });
-      }
+      const idx = newForecasts.findIndex((f) => f.ticker === resolvedTicker);
+      newForecasts[idx] = shockResult.forecast;
+      affectedList.push({
+        ticker: resolvedTicker,
+        old_p: targetForecast.probability_beat_index,
+        new_p: shockResult.forecast.probability_beat_index,
+      });
+      shockCitations.push({
+        ref_id: shockId,
+        quote: sanitization.content.slice(0, 240),
+        source_tier: resolvedTier,
+        as_of_ist: stamp,
+        url: 'https://www.nseindia.com/',
+      });
     } else {
       isMacro = true;
       const macroResult = await runMacroShock({
@@ -194,10 +220,14 @@ export async function POST(req: NextRequest) {
       if (macroResult.telemetry.fallback_triggered) fallbackTriggered = true;
 
       if (!macroResult.credible) {
+        const rule =
+          macroResult.reason === 'macro_verifier_unavailable_failclosed'
+            ? 'macro_verifier_unavailable_failclosed'
+            : 'macro_verifier_failed';
         return NextResponse.json({
           security_verdict: 'QUARANTINED',
           threat_category: 'UNVERIFIED_RUMOUR',
-          triggered_rule: 'macro_verifier_failed',
+          triggered_rule: rule,
           excerpt: sanitization.content.slice(0, 140),
           weight_drift_pct: 0,
           diffs: [],
@@ -211,7 +241,7 @@ export async function POST(req: NextRequest) {
             item_id: 'Q-LIVE-' + Date.now().toString(36).toUpperCase().slice(-4),
             classified_tier: 4,
             threat_category: 'UNVERIFIED_RUMOUR',
-            triggered_rule: 'macro_verifier_failed',
+            triggered_rule: rule,
             excerpt: sanitization.content.slice(0, 140),
             weight_drift_pct: 0,
             as_of_ist: stamp,
@@ -230,7 +260,8 @@ export async function POST(req: NextRequest) {
       for (const change of macroResult.affected) {
         const idx = newForecasts.findIndex((f) => f.ticker === change.ticker);
         if (idx !== -1) {
-          newForecasts[idx] = { ...newForecasts[idx], probability_beat_index: change.new_p };
+          const nextDir = change.new_p > 0.55 ? 'OUTPERFORM' : change.new_p < 0.45 ? 'UNDERPERFORM' : 'NEUTRAL';
+          newForecasts[idx] = { ...newForecasts[idx], probability_beat_index: change.new_p, direction: nextDir };
           affectedList.push(change);
         }
       }
@@ -250,7 +281,21 @@ export async function POST(req: NextRequest) {
       previousPortfolio: baselinePortfolio,
     });
 
-    const diffs = affectedList.map((aff) => {
+    const executedTrades = newPortfolio.paper_trade_log.filter((log) => log.action !== 'HOLD');
+    const affectedMap = new Map(affectedList.map((a) => [a.ticker, a]));
+    for (const tr of executedTrades) {
+      if (!affectedMap.has(tr.ticker)) {
+        const baseF = baselineForecasts.find((f) => f.ticker === tr.ticker);
+        const nextF = newForecasts.find((f) => f.ticker === tr.ticker);
+        affectedMap.set(tr.ticker, {
+          ticker: tr.ticker,
+          old_p: baseF?.probability_beat_index ?? 0.5,
+          new_p: nextF?.probability_beat_index ?? 0.5,
+        });
+      }
+    }
+
+    const diffs = Array.from(affectedMap.values()).map((aff) => {
       const oldWeight = baselinePortfolio.holdings.find((h) => h.ticker === aff.ticker)?.weight_pct || 0;
       const newWeight = newPortfolio.holdings.find((h) => h.ticker === aff.ticker)?.weight_pct || 0;
       return {
@@ -269,7 +314,7 @@ export async function POST(req: NextRequest) {
       cash_delta_inr: Number((newPortfolio.cash_reserve_inr - baselinePortfolio.cash_reserve_inr).toFixed(2)),
       cash_before_pct: baselinePortfolio.cash_reserve_pct,
       cash_after_pct: newPortfolio.cash_reserve_pct,
-      paper_trade_entries: newPortfolio.paper_trade_log.filter((log) => log.action !== 'HOLD'),
+      paper_trade_entries: executedTrades,
       citations: shockCitations,
       as_of_ist: stamp,
       telemetry: {

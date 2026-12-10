@@ -1,15 +1,5 @@
 // ThesisGuard - src/lib/agents.ts
 // Multi-agent debate orchestrator. Zero framework imports.
-// Spec: docs/01 §FR-02, §FR-03, §FR-04, §FR-09; docs/03 §5, §6.
-//
-// Dual-mode design (empirical: bolt-e4b cannot produce nested JSON reliably):
-//   offline (build-snapshot): lightning/ultra + full schemas + citations
-//   live    (/api/shock):     bolt only     + simplified schemas, no citations
-//
-// Live single-stock shocks therefore return evidence=INSUFFICIENT and
-// probability pulled to base-rate. That is honest: a small fast model
-// cannot be a credible analyst. Baseline forecasts (what judges inspect
-// in depth) run offline with ultra-550B and full citation verification.
 
 import { z } from 'zod';
 import {
@@ -18,8 +8,6 @@ import {
   BenchmarkQuant,
   Forecast,
   Citation,
-  DebateBrief,
-  Rebuttal,
   AgentClaim,
   NimMode,
   MarketStatus,
@@ -33,10 +21,6 @@ import { stripInvalidClaims, lintCompliance, RemovedClaim, QuantContext } from '
 import { nowIST } from './time';
 import { WATCHLIST_MAP, MACRO_SECTOR_SENSITIVITY } from './watchlist';
 
-// ============================================================
-// 1. TELEMETRY
-// ============================================================
-
 export interface DebateTelemetry {
   models_invoked: string[];
   api_calls: number;
@@ -48,26 +32,42 @@ function emptyTelemetry(): DebateTelemetry {
   return { models_invoked: [], api_calls: 0, latency_ms: 0, fallback_triggered: false };
 }
 
-function mergeTelemetry(t: DebateTelemetry, r: { response: { model_used: string; latency_ms: number; fallback_triggered: boolean } }) {
+function mergeTelemetry(
+  t: DebateTelemetry,
+  r: { response: { model_used: string; latency_ms: number; fallback_triggered: boolean } }
+) {
   t.models_invoked.push(r.response.model_used);
   t.api_calls += 1;
   t.latency_ms += r.response.latency_ms;
   if (r.response.fallback_triggered) t.fallback_triggered = true;
 }
 
-// ============================================================
-// 2. PROMPT BUILDERS
-// ============================================================
+function formatChunkId(id: string): string {
+  let inner = id.trim();
+  while (inner.startsWith('[')) inner = inner.slice(1);
+  while (inner.endsWith(']')) inner = inner.slice(0, -1);
+  return '[' + inner.trim() + ']';
+}
+
+function collapseWs(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+function directionFromProb(p: number): 'OUTPERFORM' | 'UNDERPERFORM' | 'NEUTRAL' {
+  if (p > 0.55) return 'OUTPERFORM';
+  if (p < 0.45) return 'UNDERPERFORM';
+  return 'NEUTRAL';
+}
 
 function buildQuantBlock(q: QuantTable, b: BenchmarkQuant): string {
   return [
-    `TICKER: ${q.ticker} (${q.sector})`,
-    `Last price: INR ${q.last_price_inr}`,
-    `Return 1Y: ${q.return_1y_pct}%  |  12W: ${q.return_12w_pct}%  |  4W: ${q.return_4w_pct}%`,
-    `Volatility (ann): ${q.volatility_annualized_pct}%`,
-    `Beta vs ^NSEI: ${q.beta_vs_nsei}  |  Sharpe 1Y: ${q.sharpe_1y}`,
-    `Max drawdown 1Y: ${q.max_drawdown_1y_pct}%  |  quant_prior: ${q.quant_prior}`,
-    `Benchmark ^NSEI: last ${b.last_price}  |  1Y ${b.return_1y_pct}%  |  vol ${b.volatility_annualized_pct}%`,
+    'TICKER: ' + q.ticker + ' (' + q.sector + ')',
+    'Last price: INR ' + q.last_price_inr,
+    'Return 1Y: ' + q.return_1y_pct + '%  |  12W: ' + q.return_12w_pct + '%  |  4W: ' + q.return_4w_pct + '%',
+    'Volatility (ann): ' + q.volatility_annualized_pct + '%',
+    'Beta vs ^NSEI: ' + q.beta_vs_nsei + '  |  Sharpe 1Y: ' + q.sharpe_1y,
+    'Max drawdown 1Y: ' + q.max_drawdown_1y_pct + '%  |  quant_prior: ' + q.quant_prior,
+    'Benchmark ^NSEI: last ' + b.last_price + '  |  1Y ' + b.return_1y_pct + '%  |  vol ' + b.volatility_annualized_pct + '%',
   ].join('\n');
 }
 
@@ -76,7 +76,7 @@ function buildChunksBlock(chunks: Map<string, Chunk>, max: number = 100): string
   let count = 0;
   for (const [id, chunk] of chunks) {
     if (count >= max) break;
-    parts.push(`[${id}] (tier ${chunk.source_tier})\n"${chunk.quote}"`);
+    parts.push(formatChunkId(id) + ' (tier ' + chunk.source_tier + ')\n"' + chunk.quote + '"');
     count++;
   }
   return parts.join('\n\n');
@@ -89,10 +89,6 @@ const AGENT_SYSTEM_BASE =
   '- NEVER emit URLs, timestamps, or ticker symbols unless present in evidence.\n' +
   '- NEVER emit advisory phrases ("guaranteed", "buy immediately", "risk-free", "sure-shot").\n' +
   '- If evidence is insufficient, say so and set confidence < 0.5.\n';
-
-// ============================================================
-// 3. SCHEMAS (full for offline, simplified for live)
-// ============================================================
 
 const LiveAgentSchema = z.object({
   reasoning: z.string().min(10),
@@ -142,10 +138,6 @@ const FullJudgeSchema = LiveJudgeSchema.extend({
 type LiveVerdict = z.infer<typeof LiveJudgeSchema>;
 type FullVerdict = z.infer<typeof FullJudgeSchema>;
 
-// ============================================================
-// 4. SINGLE AGENT RUNNER (mode-aware)
-// ============================================================
-
 interface AgentResult {
   brief: { claims: AgentClaim[]; reasoning: string; confidence: number } | null;
   telemetry: DebateTelemetry;
@@ -170,13 +162,13 @@ async function runAgent(
     : 'Output STRICT JSON: {"reasoning":"<2-4 sentences>","confidence":<0-1>}';
 
   const messages = [
-    { role: 'system' as const, content: `${AGENT_SYSTEM_BASE}\nYou are the ${roleLabel} for ${ticker}.\n${outputSpec}` },
+    { role: 'system' as const, content: AGENT_SYSTEM_BASE + '\nYou are the ' + roleLabel + ' for ' + ticker + '.\n' + outputSpec },
     {
       role: 'user' as const,
       content:
-        `QUANT TABLE:\n${quantBlock}\n\n` +
-        `EVIDENCE CHUNKS:\n${chunksBlock || '(none provided)'}\n\n` +
-        `Produce your brief as strict JSON.`,
+        'QUANT TABLE:\n' + quantBlock + '\n\n' +
+        'EVIDENCE CHUNKS:\n' + (chunksBlock || '(none provided)') + '\n\n' +
+        'Produce your brief as strict JSON.',
     },
   ];
 
@@ -187,29 +179,24 @@ async function runAgent(
       const d = result.data;
       return {
         brief: {
-          claims: (d.claims || []).map((c) => ({ ref_id: c.ref_id as any, quote: c.quote })),
+          claims: (d.claims || []).map((c) => ({ ref_id: formatChunkId(c.ref_id) as any, quote: c.quote })),
           reasoning: d.reasoning,
           confidence: d.confidence,
         },
         telemetry,
       };
-    } else {
-      const result = await callNim('debate', messages, { schema: LiveAgentSchema, mode });
-      mergeTelemetry(telemetry, result);
-      return {
-        brief: { claims: [], reasoning: result.data.reasoning, confidence: result.data.confidence ?? 0.5 },
-        telemetry,
-      };
     }
+    const result = await callNim('debate', messages, { schema: LiveAgentSchema, mode });
+    mergeTelemetry(telemetry, result);
+    return {
+      brief: { claims: [], reasoning: result.data.reasoning, confidence: result.data.confidence ?? 0.5 },
+      telemetry,
+    };
   } catch (err: any) {
-    console.error(`[agents] ${role} error: ${err?.message ?? err}`);
+    console.error('[agents] ' + role + ' error: ' + String(err?.message ?? err));
     return { brief: null, telemetry };
   }
 }
-
-// ============================================================
-// 5. REBUTTAL RUNNER
-// ============================================================
 
 interface RebuttalResult {
   rebuttal: { reasoning: string; rebuttal_claims: AgentClaim[] } | null;
@@ -227,26 +214,26 @@ async function runRebuttal(
 ): Promise<RebuttalResult> {
   const telemetry = emptyTelemetry();
   const isOffline = mode === 'offline';
-  const opponentSummary = opponentClaims.slice(0, 3).map((c) => `[${c.ref_id}] "${c.quote}"`).join('\n') || '(none)';
-  const ownSummary = ownClaims.slice(0, 3).map((c) => `[${c.ref_id}] "${c.quote}"`).join('\n') || '(none)';
+  const opponentSummary = opponentClaims.slice(0, 3).map((c) => formatChunkId(c.ref_id) + ' "' + c.quote + '"').join('\n') || '(none)';
+  const ownSummary = ownClaims.slice(0, 3).map((c) => formatChunkId(c.ref_id) + ' "' + c.quote + '"').join('\n') || '(none)';
 
   const outputSpec = isOffline
-    ? `Output STRICT JSON: {"role":"${role}","target_ref_id":"[...]","rebuttal_claims":[{"ref_id":"[...]","quote":"<verbatim>"}],"reasoning":"<1-2 sentences>"}`
-    : `Output STRICT JSON: {"reasoning":"<1-3 sentences>"}`;
+    ? 'Output STRICT JSON: {"role":"' + role + '","target_ref_id":"[...]","rebuttal_claims":[{"ref_id":"[...]","quote":"<verbatim>"}],"reasoning":"<1-2 sentences>"}'
+    : 'Output STRICT JSON: {"reasoning":"<1-3 sentences>"}';
 
   const messages = [
     {
       role: 'system' as const,
-      content: `${AGENT_SYSTEM_BASE}\nYou are the ${role === 'bull' ? 'Bull' : 'Bear'} Analyst for ${ticker}. Rebut opponent claims.\n${outputSpec}`,
+      content: AGENT_SYSTEM_BASE + '\nYou are the ' + (role === 'bull' ? 'Bull' : 'Bear') + ' Analyst for ' + ticker + '. Rebut opponent claims.\n' + outputSpec,
     },
     {
       role: 'user' as const,
       content:
-        `QUANT:\n${quantBlock}\n\n` +
-        `EVIDENCE:\n${chunksBlock || '(none)'}\n\n` +
-        `YOUR CLAIMS:\n${ownSummary}\n\n` +
-        `OPPONENT CLAIMS:\n${opponentSummary}\n\n` +
-        `Issue your rebuttal as strict JSON.`,
+        'QUANT:\n' + quantBlock + '\n\n' +
+        'EVIDENCE:\n' + (chunksBlock || '(none)') + '\n\n' +
+        'YOUR CLAIMS:\n' + ownSummary + '\n\n' +
+        'OPPONENT CLAIMS:\n' + opponentSummary + '\n\n' +
+        'Issue your rebuttal as strict JSON.',
     },
   ];
 
@@ -257,24 +244,19 @@ async function runRebuttal(
       return {
         rebuttal: {
           reasoning: result.data.reasoning,
-          rebuttal_claims: (result.data.rebuttal_claims || []).map((c) => ({ ref_id: c.ref_id as any, quote: c.quote })),
+          rebuttal_claims: (result.data.rebuttal_claims || []).map((c) => ({ ref_id: formatChunkId(c.ref_id) as any, quote: c.quote })),
         },
         telemetry,
       };
-    } else {
-      const result = await callNim('debate', messages, { schema: LiveRebuttalSchema, mode });
-      mergeTelemetry(telemetry, result);
-      return { rebuttal: { reasoning: result.data.reasoning, rebuttal_claims: [] }, telemetry };
     }
+    const result = await callNim('debate', messages, { schema: LiveRebuttalSchema, mode });
+    mergeTelemetry(telemetry, result);
+    return { rebuttal: { reasoning: result.data.reasoning, rebuttal_claims: [] }, telemetry };
   } catch (err: any) {
-    console.error(`[agents] ${role} rebuttal error: ${err?.message ?? err}`);
+    console.error('[agents] ' + role + ' rebuttal error: ' + String(err?.message ?? err));
     return { rebuttal: null, telemetry };
   }
 }
-
-// ============================================================
-// 6. JUDGE RUNNER
-// ============================================================
 
 interface JudgeResult {
   verdict: LiveVerdict | FullVerdict | null;
@@ -303,7 +285,7 @@ async function runJudge(
     : 'Output STRICT JSON: {"direction":"OUTPERFORM"|"UNDERPERFORM"|"NEUTRAL","qualitative_delta":<-0.20 to +0.20>,"thesis_summary":"<2-3 sentences>","plain_language_summary":"<2-3 sentences, no jargon>","downside_risk":"<1 sentence>"}';
 
   const claimText = (arr: AgentClaim[]) =>
-    arr.slice(0, 3).map((c) => `[${c.ref_id}] "${c.quote}"`).join('\n') || '(none)';
+    arr.slice(0, 3).map((c) => formatChunkId(c.ref_id) + ' "' + c.quote + '"').join('\n') || '(none)';
 
   const messages = [
     {
@@ -318,12 +300,12 @@ async function runJudge(
     {
       role: 'user' as const,
       content:
-        `QUANT (quant_prior=${quantPrior}):\n${quantBlock}\n\n` +
-        `EVIDENCE:\n${chunksBlock || '(none)'}\n\n` +
-        `BULL claims:\n${claimText(bullClaims)}\nBULL reasoning: ${bullReasoning.slice(0, 300)}\n\n` +
-        `BEAR claims:\n${claimText(bearClaims)}\nBEAR reasoning: ${bearReasoning.slice(0, 300)}\n\n` +
-        `AUDITOR claims:\n${claimText(auditorClaims)}\nAUDITOR reasoning: ${auditorReasoning.slice(0, 300)}\n\n` +
-        `Render verdict as strict JSON.`,
+        'QUANT (quant_prior=' + quantPrior + '):\n' + quantBlock + '\n\n' +
+        'EVIDENCE:\n' + (chunksBlock || '(none)') + '\n\n' +
+        'BULL claims:\n' + claimText(bullClaims) + '\nBULL reasoning: ' + bullReasoning.slice(0, 300) + '\n\n' +
+        'BEAR claims:\n' + claimText(bearClaims) + '\nBEAR reasoning: ' + bearReasoning.slice(0, 300) + '\n\n' +
+        'AUDITOR claims:\n' + claimText(auditorClaims) + '\nAUDITOR reasoning: ' + auditorReasoning.slice(0, 300) + '\n\n' +
+        'Render verdict for ' + ticker + ' as strict JSON.',
     },
   ];
 
@@ -333,20 +315,15 @@ async function runJudge(
       const result = await callNim(role, messages, { schema: FullJudgeSchema, mode });
       mergeTelemetry(telemetry, result);
       return { verdict: result.data, isFull: true, telemetry };
-    } else {
-      const result = await callNim(role, messages, { schema: LiveJudgeSchema, mode });
-      mergeTelemetry(telemetry, result);
-      return { verdict: result.data, isFull: false, telemetry };
     }
+    const result = await callNim(role, messages, { schema: LiveJudgeSchema, mode });
+    mergeTelemetry(telemetry, result);
+    return { verdict: result.data, isFull: false, telemetry };
   } catch (err: any) {
-    console.error(`[agents] judge error: ${err?.message ?? err}`);
+    console.error('[agents] judge error: ' + String(err?.message ?? err));
     return { verdict: null, isFull: isOffline, telemetry };
   }
 }
-
-// ============================================================
-// 7. MAIN: runDebate
-// ============================================================
 
 export interface DebateInput {
   ticker: string;
@@ -356,6 +333,8 @@ export interface DebateInput {
   mode: NimMode;
   media_sentiment?: MediaSentiment;
   social_noise_flag?: SocialNoiseFlag;
+  baseline_probability?: number;
+  baseline_verified?: boolean;
 }
 
 export interface DebateOutput {
@@ -378,7 +357,7 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
   const telemetry = emptyTelemetry();
 
   const entry = WATCHLIST_MAP.get(input.ticker);
-  if (!entry) throw new Error(`Unknown ticker: ${input.ticker}`);
+  if (!entry) throw new Error('Unknown ticker: ' + input.ticker);
 
   const quantBlock = buildQuantBlock(input.quant, input.benchmark);
   const chunksBlock = buildChunksBlock(input.chunks);
@@ -395,7 +374,6 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     approved_small_integers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 25, 50, 100],
   };
 
-  // ---- ROUND 1: parallel agents ----
   const [bullR1, bearR1, auditorR1] = await Promise.all([
     runAgent('bull', input.ticker, quantBlock, chunksBlock, input.mode),
     runAgent('bear', input.ticker, quantBlock, chunksBlock, input.mode),
@@ -408,13 +386,11 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     if (r.telemetry.fallback_triggered) telemetry.fallback_triggered = true;
   }
 
-  // ---- VERIFY R1 ----
   const bullStrip = stripInvalidClaims(bullR1.brief?.claims ?? [], input.chunks, quantContext);
   const bearStrip = stripInvalidClaims(bearR1.brief?.claims ?? [], input.chunks, quantContext);
   const auditorStrip = stripInvalidClaims(auditorR1.brief?.claims ?? [], input.chunks, quantContext);
   const allRemoved: RemovedClaim[] = [...bullStrip.removed, ...bearStrip.removed, ...auditorStrip.removed];
 
-  // ---- ROUND 2: parallel rebuttals ----
   const [bullR2, bearR2] = await Promise.all([
     runRebuttal('bull', input.ticker, quantBlock, chunksBlock, bearStrip.verified, bullStrip.verified, input.mode),
     runRebuttal('bear', input.ticker, quantBlock, chunksBlock, bullStrip.verified, bearStrip.verified, input.mode),
@@ -426,7 +402,6 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     if (r.telemetry.fallback_triggered) telemetry.fallback_triggered = true;
   }
 
-  // ---- VERIFY R2 ----
   if (bullR2.rebuttal) {
     const s = stripInvalidClaims(bullR2.rebuttal.rebuttal_claims, input.chunks, quantContext);
     bullR2.rebuttal.rebuttal_claims = s.verified;
@@ -438,7 +413,6 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     allRemoved.push(...s.removed);
   }
 
-  // ---- JUDGE ----
   const judgeRun = await runJudge(
     input.ticker,
     quantBlock,
@@ -460,35 +434,65 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
   const judgeFailed = judgeRun.verdict === null;
   const isOffline = input.mode === 'offline';
 
-  // ---- BUILD VERDICT (with fallback if judge failed) ----
   let verdict: LiveVerdict | FullVerdict;
   if (judgeRun.verdict) {
     verdict = judgeRun.verdict;
   } else {
-    // Deterministic quant-only fallback
     verdict = {
-      direction: input.quant.quant_prior > 0.55 ? 'OUTPERFORM' : input.quant.quant_prior < 0.45 ? 'UNDERPERFORM' : 'NEUTRAL',
+      direction: directionFromProb(input.quant.quant_prior),
       qualitative_delta: 0,
-      thesis_summary: `${entry.companyName} quantitative outlook based on adjclose momentum, volatility, and Sharpe ratio. No qualitative synthesis available (judge inference failed).`,
-      plain_language_summary: `${entry.companyName} analysis based on recent price trends only. Detailed filing-based thesis is unavailable in this run.`,
-      downside_risk: `Historical maximum drawdown of ${input.quant.max_drawdown_1y_pct}% observed over the past year.`,
+      thesis_summary: entry.companyName + ' quantitative outlook based on adjclose momentum, volatility, and Sharpe ratio. No qualitative synthesis available (judge inference failed).',
+      plain_language_summary: entry.companyName + ' analysis based on recent price trends only. Detailed filing-based thesis is unavailable in this run.',
+      downside_risk: 'Historical maximum drawdown of ' + input.quant.max_drawdown_1y_pct + '% observed over the past year.',
     } as LiveVerdict;
   }
 
-  // ---- COMPUTE PROBABILITY ----
-  let probability = input.quant.quant_prior + verdict.qualitative_delta;
-  probability = Math.max(CONSTANTS.PROB_CLAMP_MIN, Math.min(CONSTANTS.PROB_CLAMP_MAX, probability));
+  const isLiveVerifiedAnchor =
+    !isOffline &&
+    input.baseline_verified === true &&
+    typeof input.baseline_probability === 'number';
 
-  // ---- HYDRATE CITATIONS (offline only — live verdict has no citations field) ----
-  let hydrated: Citation[] = [];
+  let probability: number;
+  let finalQualitativeDelta: number;
+
+  if (isLiveVerifiedAnchor) {
+    const boundedLiveDelta = Math.max(-0.15, Math.min(0.15, verdict.qualitative_delta));
+    const rawProb = input.baseline_probability! + boundedLiveDelta;
+    const minFromPrior = Math.max(
+      CONSTANTS.PROB_CLAMP_MIN,
+      input.quant.quant_prior - CONSTANTS.QUALITATIVE_DELTA_BOUND
+    );
+    const maxFromPrior = Math.min(
+      CONSTANTS.PROB_CLAMP_MAX,
+      input.quant.quant_prior + CONSTANTS.QUALITATIVE_DELTA_BOUND
+    );
+    probability = Math.max(minFromPrior, Math.min(maxFromPrior, rawProb));
+    finalQualitativeDelta = Math.max(
+      -CONSTANTS.QUALITATIVE_DELTA_BOUND,
+      Math.min(CONSTANTS.QUALITATIVE_DELTA_BOUND, probability - input.quant.quant_prior)
+    );
+  } else {
+    probability = input.quant.quant_prior + verdict.qualitative_delta;
+    probability = Math.max(CONSTANTS.PROB_CLAMP_MIN, Math.min(CONSTANTS.PROB_CLAMP_MAX, probability));
+    finalQualitativeDelta = Math.max(
+      -CONSTANTS.QUALITATIVE_DELTA_BOUND,
+      Math.min(CONSTANTS.QUALITATIVE_DELTA_BOUND, verdict.qualitative_delta)
+    );
+  }
+
+  const hydrated: Citation[] = [];
+  const seenChunkIds = new Set<string>();
   if (isOffline && 'citations' in verdict && Array.isArray(verdict.citations)) {
     for (const cit of verdict.citations) {
-      const raw = cit.ref_id;
-      const normalized = raw.startsWith('[') ? raw : `[${raw}]`;
+      const normalized = formatChunkId(cit.ref_id);
+      if (seenChunkIds.has(normalized)) continue;
       const chunk = input.chunks.get(normalized);
       if (!chunk) continue;
+      seenChunkIds.add(normalized);
       let quote = chunk.quote;
-      if (cit.quote && chunk.quote.includes(cit.quote.trim())) quote = cit.quote.trim();
+      if (cit.quote && cit.quote.trim().length > 0 && collapseWs(chunk.quote).includes(collapseWs(cit.quote))) {
+        quote = cit.quote.trim();
+      }
       hydrated.push({
         ref_id: chunk.chunk_id as any,
         quote,
@@ -499,18 +503,18 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     }
   }
 
-  // ---- EVIDENCE STATUS ----
   const totalVerifiedClaims =
     bullStrip.verified.length + bearStrip.verified.length + auditorStrip.verified.length;
   const isSparse = totalVerifiedClaims < CONSTANTS.MIN_VERIFIED_CLAIMS;
 
-  let finalEvidenceStatus: 'VERIFIED' | 'INSUFFICIENT_VERIFIED_EVIDENCE' = 'VERIFIED';
-  if (judgeFailed || isSparse || hydrated.length === 0) {
+  let finalEvidenceStatus: 'VERIFIED' | 'LIMITED_FILING_PASSAGES' | 'INSUFFICIENT_VERIFIED_EVIDENCE' = 'VERIFIED';
+  if (isLiveVerifiedAnchor) {
+    finalEvidenceStatus = judgeFailed ? 'INSUFFICIENT_VERIFIED_EVIDENCE' : 'LIMITED_FILING_PASSAGES';
+  } else if (judgeFailed || isSparse || hydrated.length === 0) {
     finalEvidenceStatus = 'INSUFFICIENT_VERIFIED_EVIDENCE';
     probability = Math.max(CONSTANTS.BASE_RATE_PULL_MIN, Math.min(CONSTANTS.BASE_RATE_PULL_MAX, probability));
   }
 
-  // ---- COMPLIANCE LINTER ----
   const lintThesis = lintCompliance(verdict.thesis_summary);
   const lintPlain = lintCompliance(verdict.plain_language_summary);
   const lintRisk = lintCompliance(verdict.downside_risk);
@@ -520,6 +524,7 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     ...lintRisk.violations,
   ]));
 
+  const roundedProb = round3(probability);
   const forecast: Forecast = {
     ticker: input.ticker as any,
     sector: entry.sector,
@@ -527,11 +532,11 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     market_status: input.quant.market_status as MarketStatus,
     horizon_weeks: 4,
     benchmark: '^NSEI',
-    direction: verdict.direction,
-    probability_beat_index: round3(probability),
+    direction: directionFromProb(roundedProb),
+    probability_beat_index: roundedProb,
     quant_prior: round3(input.quant.quant_prior),
-    qualitative_delta: round3(verdict.qualitative_delta),
-    evidence_status: finalEvidenceStatus as any,
+    qualitative_delta: round3(finalQualitativeDelta),
+    evidence_status: finalEvidenceStatus,
     media_sentiment: input.media_sentiment ?? 'NEUTRAL',
     social_noise_flag: input.social_noise_flag ?? 'CLEAN',
     thesis_summary: lintThesis.stripped_text,
@@ -557,10 +562,6 @@ export async function runDebate(input: DebateInput): Promise<DebateOutput> {
     },
   };
 }
-
-// ============================================================
-// 8. MACRO SHOCK FAST-PATH
-// ============================================================
 
 const MacroEventSchema = z.object({
   credible: z.boolean(),
@@ -595,14 +596,32 @@ export async function runMacroShock(input: MacroShockInput): Promise<MacroShockO
       content:
         'You verify macro events. STRICT JSON: {"credible": true|false, "magnitude_bps": <int>, "direction": "HIKE"|"CUT", "reason": "<short>"}.\n' +
         'credible=true ONLY if text cites RBI/SEBI/Fed/Finance Ministry or named wire (Reuters/PTI/Bloomberg).\n' +
-        'Parse "50 bps"→50, "0.50%"→50, "1%"→100. If unclear, credible=false and magnitude_bps=0.',
+        'Parse "50 bps" -> 50, "0.50%" -> 50, "1%" -> 100. If unclear, credible=false and magnitude_bps=0.',
     },
-    { role: 'user' as const, content: `<event>\n${input.event_content.slice(0, 2000)}\n</event>` },
+    { role: 'user' as const, content: '<event>\n' + input.event_content.slice(0, 2000) + '\n</event>' },
   ];
 
-  const r = await callNim('macro_verifier', messages, { schema: MacroEventSchema, mode: input.mode });
-  mergeTelemetry(telemetry, r);
-  const parsed = r.data;
+  let parsed: z.infer<typeof MacroEventSchema>;
+  try {
+    const r = await callNim('macro_verifier', messages, { schema: MacroEventSchema, mode: input.mode });
+    mergeTelemetry(telemetry, r);
+    parsed = r.data;
+  } catch (err: any) {
+    console.error('[agents] macro_verifier error: ' + String(err?.message ?? err));
+    return {
+      affected: [],
+      telemetry: {
+        ...telemetry,
+        api_calls: telemetry.api_calls + 1,
+        latency_ms: Date.now() - start,
+        fallback_triggered: true,
+      },
+      credible: false,
+      magnitude_bps: 0,
+      direction: 'HIKE',
+      reason: 'macro_verifier_unavailable_failclosed',
+    };
+  }
 
   if (!parsed.credible || parsed.magnitude_bps === 0) {
     return {
@@ -645,10 +664,6 @@ export async function runMacroShock(input: MacroShockInput): Promise<MacroShockO
   };
 }
 
-// ============================================================
-// 9. SINGLE-STOCK SHOCK
-// ============================================================
-
 export interface SingleStockShockInput {
   ticker: string;
   injected_chunk: Chunk;
@@ -658,6 +673,8 @@ export interface SingleStockShockInput {
   mode: NimMode;
   media_sentiment?: MediaSentiment;
   social_noise_flag?: SocialNoiseFlag;
+  baseline_probability?: number;
+  baseline_verified?: boolean;
 }
 
 export async function runSingleStockShock(input: SingleStockShockInput): Promise<DebateOutput> {
@@ -671,12 +688,10 @@ export async function runSingleStockShock(input: SingleStockShockInput): Promise
     mode: input.mode,
     media_sentiment: input.media_sentiment,
     social_noise_flag: input.social_noise_flag,
+    baseline_probability: input.baseline_probability,
+    baseline_verified: input.baseline_verified,
   });
 }
-
-// ============================================================
-// 10. HELPERS
-// ============================================================
 
 function round3(x: number): number {
   return Math.round(x * 1000) / 1000;

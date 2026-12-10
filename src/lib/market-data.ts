@@ -1,7 +1,6 @@
-// ThesisGuard Ã¢â‚¬â€ src/lib/market-data.ts
+// ThesisGuard - src/lib/market-data.ts
 // Deterministic quant engine over adjclose data from yahoo-finance2 v3.
 // Zero LLM arithmetic. All metrics computed in pure TypeScript.
-// Spec: docs/01 Ã‚Â§FR-01, Ã‚Â§FR-03; docs/03 Ã‚Â§3; docs/13 Ã‚Â§4.4.
 
 import YahooFinance from 'yahoo-finance2';
 import {
@@ -10,14 +9,11 @@ import {
   BenchmarkQuant,
   BenchmarkQuantSchema,
   MarketStatus,
-  SectorNameEnum,
-  SectorName,
 } from './schemas';
 import { BENCHMARK_TICKER, WATCHLIST, WATCHLIST_MAP } from './watchlist';
+import { nowIST, currentMarketStatus } from './time';
 
-// ============================================================
-// 1. YAHOO CLIENT (v3 class-based init, browser UA, 429 retry)
-// ============================================================
+export { nowIST, currentMarketStatus };
 
 const yf = new (YahooFinance as any)({
   suppressNotices: ['yahooSurvey'],
@@ -32,15 +28,11 @@ const yf = new (YahooFinance as any)({
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// TTL cache (5 min) + request coalescing (docs/03 Ã‚Â§3)
+// TTL cache (5 min) + request coalescing bucketed to 5-minute windows
 const CHART_TTL_MS = 5 * 60 * 1000;
 const cache = new Map<string, { data: any; expiry: number }>();
 const inflight = new Map<string, Promise<any>>();
 
-// Yahoo backend occasionally returns transient errors from its internal
-// Redis timeseries cache ("Error occurred while retrieving timeseries,
-// keys: [RedisKey [key=TF[1,YF_HIST][...]]"). These are NOT rate limits
-// and retry cleanly. Treat 429 / Redis / network blips as transient.
 function isTransientYahooError(msg: string): boolean {
   const lower = msg.toLowerCase();
   return (
@@ -60,7 +52,9 @@ function isTransientYahooError(msg: string): boolean {
 const MAX_ATTEMPTS = 5;
 
 async function cachedChart(symbol: string, period1: Date, period2: Date): Promise<any> {
-  const key = `${symbol}:${period1.getTime()}:${period2.getTime()}`;
+  const spanDays = Math.round((period2.getTime() - period1.getTime()) / (24 * 3600 * 1000));
+  const bucket = Math.floor(period2.getTime() / CHART_TTL_MS);
+  const key = symbol + ':' + spanDays + 'd:' + bucket;
   const now = Date.now();
 
   const cached = cache.get(key);
@@ -81,7 +75,9 @@ async function cachedChart(symbol: string, period1: Date, period2: Date): Promis
         const msg = String(err?.message ?? err ?? '');
         if (!isTransientYahooError(msg)) throw err;
         const wait = 1200 * attempt + Math.floor(Math.random() * 600);
-        console.log(`     retry ${symbol} attempt ${attempt}/${MAX_ATTEMPTS} in ${wait}ms (${msg.slice(0, 60)})`);
+        console.log(
+          '     retry ' + symbol + ' attempt ' + attempt + '/' + MAX_ATTEMPTS + ' in ' + wait + 'ms (' + msg.slice(0, 60) + ')'
+        );
         await sleep(wait);
       }
     }
@@ -95,17 +91,6 @@ async function cachedChart(symbol: string, period1: Date, period2: Date): Promis
     inflight.delete(key);
   }
 }
-
-// ============================================================
-// 2. TIME HELPERS — moved to time.ts (leaf module)
-// ============================================================
-
-import { nowIST, currentMarketStatus } from './time';
-export { nowIST, currentMarketStatus };
-
-// ============================================================
-// 3. MATH PRIMITIVES (pure, deterministic)
-// ============================================================
 
 function pctChange(from: number, to: number): number {
   if (from === 0) return 0;
@@ -137,7 +122,7 @@ export function computeMaxDrawdownPct(prices: number[]): number {
     const dd = ((p - peak) / peak) * 100;
     if (dd < worst) worst = dd;
   }
-  return worst; // <= 0
+  return worst;
 }
 
 export function computeSharpe(daily: number[], riskFreeAnnualPct: number): number {
@@ -171,19 +156,6 @@ function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
 }
 
-// ============================================================
-// 4. QUANT PRIOR FORMULA (documented, auditable)
-// ============================================================
-//
-// base               = 0.50
-// momentum_tilt      = clamp((stock_12w_ret - bench_12w_ret)/100 * 1.5, -0.10, +0.10)
-// vol_tilt           = clamp((1 - stock_vol/bench_vol) * 0.05, -0.05, +0.05)
-// sharpe_tilt        = clamp(sharpe_1y * 0.03, -0.05, +0.05)
-// quant_prior        = clamp(base + momentum_tilt + vol_tilt + sharpe_tilt, 0.30, 0.70)
-//
-// Final forecast bound is [0.05, 0.95] after LLM qualitative_delta (Ã‚Â±0.20).
-// Here we stay tighter (0.30Ã¢â‚¬â€œ0.70) because this is *pre-LLM*.
-
 function computeQuantPrior(
   stock12wRet: number,
   bench12wRet: number,
@@ -197,10 +169,6 @@ function computeQuantPrior(
   const sharpeTilt = clamp(sharpe1y * 0.03, -0.05, 0.05);
   return clamp(0.5 + momentumTilt + volTilt + sharpeTilt, 0.3, 0.7);
 }
-
-// ============================================================
-// 5. CHART PARSING
-// ============================================================
 
 interface Bar {
   date: string;
@@ -221,10 +189,6 @@ function extractBars(chart: any): Bar[] {
   return bars;
 }
 
-// ============================================================
-// 6. PUBLIC API: benchmark + quant table
-// ============================================================
-
 async function fetchChart(symbol: string): Promise<{ bars: Bar[]; status: MarketStatus }> {
   const period2 = new Date();
   const period1 = new Date(period2.getTime() - 370 * 24 * 60 * 60 * 1000);
@@ -235,7 +199,7 @@ async function fetchChart(symbol: string): Promise<{ bars: Bar[]; status: Market
 export async function computeBenchmarkQuant(): Promise<BenchmarkQuant> {
   const { bars, status } = await fetchChart(BENCHMARK_TICKER);
   if (bars.length < 200) {
-    throw new Error(`Benchmark ${BENCHMARK_TICKER} has only ${bars.length} bars`);
+    throw new Error('Benchmark ' + BENCHMARK_TICKER + ' has only ' + bars.length + ' bars');
   }
   const adj = bars.map((b) => b.adjclose);
   const ret1y = pctChange(adj[0], adj[adj.length - 1]);
@@ -244,22 +208,22 @@ export async function computeBenchmarkQuant(): Promise<BenchmarkQuant> {
     ticker: '^NSEI',
     as_of_ist: nowIST(),
     market_status: status,
-    last_price: bars[bars.length - 1].close,
+    last_price: round2(bars[bars.length - 1].close),
     return_1y_pct: round2(ret1y),
     volatility_annualized_pct: round2(vol),
   });
 }
 
-export async function computeQuantTable(
+async function fetchAndBuildQuant(
   ticker: string,
   bench: { return12w_pct: number; vol_pct: number; dailyReturns: number[] }
-): Promise<QuantTable> {
+): Promise<{ row: QuantTable; daily: number[] }> {
   const entry = WATCHLIST_MAP.get(ticker);
-  if (!entry) throw new Error(`Unknown watchlist ticker: ${ticker}`);
+  if (!entry) throw new Error('Unknown watchlist ticker: ' + ticker);
 
   const { bars, status } = await fetchChart(ticker);
   if (bars.length < 200) {
-    throw new Error(`${ticker} has only ${bars.length} adjclose bars (need 200+)`);
+    throw new Error(ticker + ' has only ' + bars.length + ' adjclose bars (need 200+)');
   }
 
   const adj = bars.map((b) => b.adjclose);
@@ -278,7 +242,7 @@ export async function computeQuantTable(
   const beta = computeBeta(daily, bench.dailyReturns);
   const prior = computeQuantPrior(ret12w, bench.return12w_pct, volAnnual, bench.vol_pct, sharpe);
 
-  return QuantTableSchema.parse({
+  const row = QuantTableSchema.parse({
     ticker,
     sector: entry.sector,
     as_of_ist: nowIST(),
@@ -293,19 +257,29 @@ export async function computeQuantTable(
     max_drawdown_1y_pct: round2(mdd),
     quant_prior: round2(prior),
   });
+
+  return { row, daily };
+}
+
+export async function computeQuantTable(
+  ticker: string,
+  bench: { return12w_pct: number; vol_pct: number; dailyReturns: number[] }
+): Promise<QuantTable> {
+  const { row } = await fetchAndBuildQuant(ticker, bench);
+  return row;
 }
 
 export interface AllQuantResult {
   benchmark: BenchmarkQuant;
   quant: QuantTable[];
+  historicalDailyReturns: Map<string, number[]>;
   errors: { ticker: string; error: string }[];
 }
 
 export async function computeAllQuantTables(): Promise<AllQuantResult> {
-  // Fetch benchmark first
   const { bars: benchBars, status } = await fetchChart(BENCHMARK_TICKER);
   if (benchBars.length < 200) {
-    throw new Error(`Benchmark ${BENCHMARK_TICKER} has only ${benchBars.length} bars`);
+    throw new Error('Benchmark ' + BENCHMARK_TICKER + ' has only ' + benchBars.length + ' bars');
   }
   const benchAdj = benchBars.map((b) => b.adjclose);
   const benchDaily = dailyReturns(benchAdj);
@@ -325,27 +299,23 @@ export async function computeAllQuantTables(): Promise<AllQuantResult> {
   const benchContext = { return12w_pct: benchRet12w, vol_pct: benchVol, dailyReturns: benchDaily };
 
   const quant: QuantTable[] = [];
+  const historicalDailyReturns = new Map<string, number[]>();
   const errors: { ticker: string; error: string }[] = [];
 
   for (const entry of WATCHLIST) {
     try {
-      const row = await computeQuantTable(entry.ticker, benchContext);
+      const { row, daily } = await fetchAndBuildQuant(entry.ticker, benchContext);
       quant.push(row);
+      historicalDailyReturns.set(entry.ticker, daily);
     } catch (err: any) {
       errors.push({ ticker: entry.ticker, error: String(err?.message ?? err) });
     }
-    await sleep(350); // pacing (matches smoke-test)
+    await sleep(350);
   }
 
-  return { benchmark, quant, errors };
+  return { benchmark, quant, historicalDailyReturns, errors };
 }
 
-function round2(x: number): number {
-  return Math.round(x * 100) / 100;
-}
-
-// Re-export for convenience
-export { WATCHLIST, WATCHLIST_MAP, BENCHMARK_TICKER };
 export interface SandboxQuant {
   ticker: string;
   as_of_ist: string;
@@ -410,3 +380,9 @@ export async function computeSandboxQuant(ticker: string): Promise<SandboxQuant>
     bars_used: stockRes.bars.length,
   };
 }
+
+function round2(x: number): number {
+  return Math.round(x * 100) / 100;
+}
+
+export { WATCHLIST, WATCHLIST_MAP, BENCHMARK_TICKER };

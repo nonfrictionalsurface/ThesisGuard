@@ -5,10 +5,9 @@ import { runDebate } from '../src/lib/agents';
 import { buildPortfolio } from '../src/lib/portfolio';
 import { loadChunks } from '../src/lib/storage';
 import { nowIST } from '../src/lib/time';
-import { WATCHLIST, IMMUTABLE_RSS_FEEDS } from '../src/lib/watchlist';
-import { Forecast, CONSTANTS } from '../src/lib/schemas';
+import { WATCHLIST } from '../src/lib/watchlist';
+import { Forecast } from '../src/lib/schemas';
 
-// Load .env.local manually for tsx scripts
 function loadLocalEnv(): void {
   const envPath = path.join(process.cwd(), '.env.local');
   if (!fs.existsSync(envPath)) return;
@@ -29,47 +28,47 @@ const OUT_DIR = path.join(process.cwd(), 'data', 'processed');
 function writeJson(rel: string, data: unknown) {
   const full = path.join(OUT_DIR, rel);
   fs.writeFileSync(full, JSON.stringify(data, null, 0), 'utf8');
-  console.log(`  WROTE ${rel}`);
+  console.log('  WROTE ' + rel);
 }
 
 async function main() {
-  loadLocalEnv(); // <--- Call the loader here
+  loadLocalEnv();
   console.log('=== ThesisGuard Offline Snapshot Builder ===\n');
   console.log('1. Fetching live market data...');
-  const { benchmark, quant, errors } = await computeAllQuantTables();
-  
-  if (errors.length > 0) {
-    console.warn(`   WARN: ${errors.length} tickers failed live fetch.`);
+  const { benchmark, quant, historicalDailyReturns, errors } = await computeAllQuantTables();
+
+  if (errors.length > 0 || quant.length < WATCHLIST.length) {
+    console.error('   ABORT: fetched ' + quant.length + '/' + WATCHLIST.length + ' tickers. Existing baseline left untouched.');
+    for (const e of errors) console.error('   - ' + e.ticker + ': ' + e.error);
+    process.exit(1);
   }
 
   console.log('\n2. Running Multi-Agent Debate (offline mode)...');
   const finalForecasts: Forecast[] = [];
-  
+
   for (const q of quant) {
-    console.log(`   > Analyzing ${q.ticker}...`);
+    console.log('   > Analyzing ' + q.ticker + '...');
     const chunks = loadChunks(q.ticker);
-    
+
     try {
       const result = await runDebate({
         ticker: q.ticker,
         chunks,
         quant: q,
         benchmark,
-        mode: 'offline'
+        mode: 'offline',
       });
-      
+
       const f = result.forecast;
-      console.log(`     Status: ${f.evidence_status} | P: ${f.probability_beat_index} | Citations: ${f.citations.length}`);
+      console.log('     Status: ' + f.evidence_status + ' | Dir: ' + f.direction + ' | P: ' + f.probability_beat_index + ' | Citations: ' + f.citations.length);
       finalForecasts.push(f);
-      
     } catch (err: any) {
-      console.error(`     FAILED: ${err.message}`);
-      // Fallback forecast if debate crashes
+      console.error('     FAILED: ' + String(err?.message ?? err));
       finalForecasts.push({
         ticker: q.ticker,
         sector: q.sector,
         as_of_ist: nowIST(),
-        market_status: 'NSE_CLOSED_LAST_CLOSE',
+        market_status: q.market_status,
         horizon_weeks: 4,
         benchmark: '^NSEI',
         direction: 'NEUTRAL',
@@ -79,35 +78,41 @@ async function main() {
         evidence_status: 'INSUFFICIENT_VERIFIED_EVIDENCE',
         media_sentiment: 'NEUTRAL',
         social_noise_flag: 'CLEAN',
-        thesis_summary: 'Debate crashed, fallback to base rate.',
-        plain_language_summary: 'System error during analysis.',
-        downside_risk: 'Unknown',
-        citations: []
+        thesis_summary: 'Debate inference failed; probability defaulted to base-rate band.',
+        plain_language_summary: 'Automated analysis encountered an error, so the estimate stays near neutral.',
+        downside_risk: 'Historical maximum drawdown of ' + q.max_drawdown_1y_pct + '% observed over the past year.',
+        citations: [],
       });
     }
   }
 
-  console.log('\n3. Building Paper Portfolio...');
+  console.log('\n3. Building Paper Portfolio with 1Y historical daily returns...');
   const portfolio = buildPortfolio({
     forecasts: finalForecasts,
     quant,
-    mode: 'initial'
+    historicalDailyReturns,
+    mode: 'initial',
   });
-  console.log(`   Holdings: ${portfolio.holdings.length} | Cash: ${portfolio.cash_reserve_pct}%`);
+  const wf = portfolio.walk_forward_1y;
+  console.log('   Holdings: ' + portfolio.holdings.length + ' | Cash: ' + portfolio.cash_reserve_pct + '%');
+  console.log('   Walk-forward 1Y: Sharpe=' + wf.sharpe_ratio + ' | Vol=' + wf.annualized_volatility_pct + '% | MDD=' + wf.max_drawdown_pct + '%');
 
   console.log('\n4. Writing outputs...');
   writeJson('forecasts.json', {
-    version: '2.0.0',
+    version: '2.1.0',
     generated_at_ist: nowIST(),
-    baseline_type: 'Offline Debate Snapshot with verified citations',
+    baseline_type: 'Offline Debate Snapshot with verified citations and persisted quant table',
     benchmark,
-    forecasts: finalForecasts
+    quant,
+    forecasts: finalForecasts,
   });
-  
+
   writeJson('portfolio.json', portfolio);
-  
+
   console.log('\n=== Build Complete ===');
-  console.log('Run `npx tsx scripts/verify.ts` to check compliance.');
 }
 
-main().catch(console.error);
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
